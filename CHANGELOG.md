@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0 (unreleased)
+## 0.3.0 (2026-12-15)
 
 - **Measured review.** `diestudy review` has a Place view: each coin in turn, with the dies found so far in rank
   order, until you place it or start a new die. The ranking is the one measured on held-out die studies
