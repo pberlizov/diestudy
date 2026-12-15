@@ -1,0 +1,78 @@
+{
+ "link_print": {
+  "path": "link_print.json",
+  "setting": {
+   "linkage": "average",
+   "threshold": 0.2
+  },
+  "held_out": {
+   "obv": {
+    "roc_auc": 0.9211,
+    "pr_auc": 0.76,
+    "pairs": 77994,
+    "links": 4679
+   },
+   "rev": {
+    "roc_auc": 0.8886,
+    "pr_auc": 0.7118,
+    "pairs": 77994,
+    "links": 4537
+   }
+  },
+  "rows": 155988
+ },
+ "link_print_xfeat": {
+  "path": "link_print_xfeat.json",
+  "setting": {
+   "linkage": "average",
+   "threshold": 0.2
+  },
+  "held_out": {
+   "obv": {
+    "roc_auc": 0.9493,
+    "pr_auc": 0.8118,
+    "pairs": 77994,
+    "links": 4679
+   },
+   "rev": {
+    "roc_auc": 0.9411,
+    "pr_auc": 0.7997,
+    "pairs": 77994,
+    "links": 4537
+   }
+  },
+  "rows": 155988
+ },
+ "link_photo": {
+  "path": "link_photo.json",
+  "setting": {
+   "linkage": "average",
+   "threshold": 0.3
+  },
+  "held_out": {
+   "rev": {
+    "roc_auc": 0.9999,
+    "pr_auc": 0.9701,
+    "pairs": 8368,
+    "links": 38
+   }
+  },
+  "rows": 8368
+ },
+ "link_photo_xfeat": {
+  "path": "link_photo_xfeat.json",
+  "setting": {
+   "linkage": "average",
+   "threshold": 0.3
+  },
+  "held_out": {
+   "rev": {
+    "roc_auc": 0.9999,
+    "pr_auc": 0.9654,
+    "pairs": 8368,
+    "links": 38
+   }
+  },
+  "rows": 8368
+ }
+}

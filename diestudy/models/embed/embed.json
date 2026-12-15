@@ -1,0 +1,11 @@
+{
+ "file": "embed_rrdp.pt",
+ "sha256": "c456ec8bf8c7e4a5d3fb4f3af959c48e49bf2a86566b2d406603d41d8d2d9ca4",
+ "bytes": 89329796,
+ "backbone": "vit_small_patch14_reg4_dinov2.lvd142m (DINOv2 ViT-S/14 with registers, Meta, Apache-2.0)",
+ "res": 448,
+ "dim": 256,
+ "trained_on": "RRDP archive folds 1-4 (bar B88): 6,000 steps of 32 dies x 4 sides, supervised contrastive loss on batches drawn within issues, any turn",
+ "use": "picks each side's 20 nearest unlisted sides in sets above 250 sides (diestudy.ranking.picks)",
+ "float": "float32, bit-identical to the research checkpoint (float16 storage moves 0.2 % of the 20-nearest picks)"
+}

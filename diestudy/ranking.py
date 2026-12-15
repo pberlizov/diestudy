@@ -1,0 +1,200 @@
+"""Placing coins into dies in ranked order: the review the study's decision counts measure.
+
+Coins are placed one at a time. For each coin the dies found so far are ranked, and the reviewer is asked about them
+in that order ("same die as this one?") until the answer is yes, or the next die's stop score falls below the cut,
+in which case the coin starts a new die (or the reviewer searches on). The first question is always asked.
+
+Scores for a type and side of N sides (indices 0..N-1):
+  D       link probability on the pairs pass 1 scored (the listed pairs), 0 elsewhere
+  listed  which pairs pass 1 scored
+  C       the coarse screen (diestudy.candidates.coarse_scores) of every pair, -1..1
+
+In a set small enough to score every pair (250 sides or fewer), the rank and stop scores are both top3(D): each
+pair's score averaged with the mean of its three best paths through a third coin, min(D_ik, D_kj), so a candidate
+die-mate is also judged by the coins both resemble. In a larger set pass 1 scores only each side's shortlist, and a
+die-mate outside it scores 0. Three additions recover most of those misses:
+  completion   every pair's rank score raised to the best path through one third coin, max_k min(D_ik, D_kj),
+               with ranks tiered so listed and completed pairs come before the rest, which follow the coarse screen
+  picks        each side's K nearest unlisted sides by the die embedding (diestudy.embed), scored by pass 1
+  values       the picks' scores put on D's scale without labels: the network's hmax and the embedding's cosine,
+               each mapped by an isotonic fit on the listed pairs against D. The stop score is the hmax value; the
+               rank score the larger of the two (rule xhstop_maxrank).
+Each step was registered and read on held-out die studies before it was adopted.
+
+Dies are ranked by their best member's rank score. Rank scores are isotonic maps, so many dies can share one value
+exactly. In a large set such ties are ordered by the coin's mean embedding cosine to each die's members (B112: 3.3 %
+fewer decisions on the archive, 4.1 % on Corpus Nummorum silver); any tie left is ordered by the die's age (its first
+coin).
+"""
+from collections import defaultdict
+
+import numpy as np
+
+CUT = 0.5
+SMALL_SET = 250  # largest set (sides of one type and side) whose every pair pass 1 scores
+
+
+def maxmin(D, chunk=8):
+    """M[i, j] = max over k of min(D[i, k], D[k, j]), with a zero diagonal. D is symmetric with a zero diagonal.
+    min and max are exact in floating point, so the torch and numpy paths give identical results."""
+    D = np.asarray(D, np.float32)
+    try:
+        import torch
+    except ImportError:
+        torch = None
+    if torch is not None:
+        X = torch.from_numpy(np.ascontiguousarray(D))
+        M = torch.zeros_like(X)
+        for i0 in range(0, X.shape[0], chunk):
+            M[i0:i0 + chunk] = torch.minimum(X[i0:i0 + chunk, :, None], X[None]).amax(dim=1)
+        M.fill_diagonal_(0)
+        return M.numpy()
+    M = np.zeros_like(D)
+    for i0 in range(0, D.shape[0], chunk):
+        M[i0:i0 + chunk] = np.minimum(D[i0:i0 + chunk, :, None], D[None]).max(axis=1)
+    np.fill_diagonal(M, 0)
+    return M
+
+
+def tiered(L, listed, C):
+    """Rank scores in two tiers: a listed (or completed) score above the lowest listed score counts 2 + it; every
+    other pair counts (coarse + 1) / 2, so it ranks below every listed pair and in the coarse screen's order."""
+    lo = L[listed].min() if listed.any() else 0.0
+    return np.where(L > lo, 2.0 + L, (C + 1.0) / 2.0)
+
+
+def completed(Drank, Lrank, C):
+    """Rank scores after completion through third coins, tiered (the rank of every large-set rule)."""
+    M = np.maximum(Drank, maxmin(Drank))
+    return tiered(M, Lrank | (M > 0), C)
+
+
+def picks(cos, listed, k=20):
+    """Each side's k nearest sides by cosine among the pairs pass 1 did not score, made symmetric (a pair is a pick
+    if either side picks the other)."""
+    N = len(cos)
+    U = ~np.asarray(listed, bool)
+    np.fill_diagonal(U, False)
+    rank = np.argsort(-np.where(U, cos, -np.inf), axis=1, kind="stable")
+    E = np.zeros((N, N), bool)
+    E[np.repeat(np.arange(N), k), rank[:, :k].ravel()] = True
+    E &= U
+    return E | E.T
+
+
+def _iso(x, y):
+    from sklearn.isotonic import IsotonicRegression
+    return IsotonicRegression(out_of_bounds="clip", increasing=True).fit(x, y)
+
+
+def pick_values(D, listed, cos, E, hmax_listed, hmax_picks):
+    """(p_xh, p_c) on the picks (np.nonzero(np.triu(E, 1)) order), each on D's scale without labels.
+    hmax_listed, hmax_picks: N x N matrices of the network's best logit over pass 1's hypotheses, NaN where pass 1 did
+    not score the pair. p_xh maps the picks' hmax by an isotonic fit of D on the listed pairs' hmax (a pick pass 1
+    could not score gets the lowest value); p_c maps the cosine by an isotonic fit of D on the listed pairs' cosine."""
+    ia, ib = np.nonzero(np.triu(listed, 1))
+    ea, eb = np.nonzero(np.triu(E, 1))
+    p_c = _iso(cos[ia, ib], D[ia, ib]).predict(cos[ea, eb]).astype(np.float32)
+    LH = hmax_listed[ia, ib]
+    ok = ~np.isnan(LH)
+    p_xh = _iso(LH[ok], D[ia, ib][ok]).predict(np.nan_to_num(hmax_picks[ea, eb], nan=-99)).astype(np.float32)
+    return p_xh, p_c
+
+
+def large_set_scores(D, listed, C, cos, E, p_xh, p_c):
+    """Rank and stop matrices under rule xhstop_maxrank: stop on p_xh, rank on max(p_xh, p_c), completed and
+    tiered. Returns (R, T)."""
+    ea, eb = np.nonzero(np.triu(E, 1))
+    Ds, Dr = D.copy(), D.copy()
+    Ds[ea, eb] = Ds[eb, ea] = p_xh
+    r = np.maximum(p_xh, p_c)
+    Dr[ea, eb] = Dr[eb, ea] = r
+    return completed(Dr, listed | E, C), Ds
+
+
+def shortlist_scores(D, listed, C):
+    """Rank and stop matrices of a large set from pass 1's shortlist alone (no picks): completed and tiered rank,
+    stop on D. Returns (R, T)."""
+    return completed(D, listed, C), D
+
+
+def top3(M):
+    """(M + mean of the three largest min(M_ik, M_kj) over k) / 2, for a symmetric M with a zero diagonal."""
+    n = len(M)
+    t3 = np.zeros_like(M)
+    k = min(3, n)
+    for i in range(n):
+        m = np.minimum(M[i][:, None], M)  # m[k, j] = min(M_ik, M_kj)
+        t3[i] = np.partition(m, n - k, axis=0)[n - k:].mean(axis=0)
+    return (M + t3) / 2
+
+
+def small_set_scores(D, listed):
+    """Rank and stop matrices of a set where pass 1 scored every pair (250 sides or fewer): both top3 of D on the
+    scored pairs, 0 on any pair pass 1 did not score. Returns (R, T)."""
+    listed = listed | listed.T
+    M = np.where(listed, np.maximum(D, D.T), 0.0).astype(np.float64)
+    np.fill_diagonal(M, 0.0)
+    R = np.where(listed, top3(M), 0.0)
+    np.fill_diagonal(R, 0.0)
+    return R, R
+
+
+class Placer:
+    """The review's state: dies found so far, in order of first appearance. candidates() ranks them for a coin;
+    place() records the reviewer's answer. tie (optional, N x N, the embedding cosine): dies whose rank scores are
+    exactly equal are ordered by the coin's mean tie value over their members, then by age."""
+
+    def __init__(self, R, T, cut=CUT, tie=None):
+        self.R, self.T, self.cut, self.tie = R, T, cut, tie
+        self.members, self.first, self.placed = defaultdict(list), {}, 0
+
+    def candidates(self, i):
+        """Dies ranked for coin i: list of (die, rank score, stop score, asked). 'asked' marks the dies the review
+        asks about before it proposes a new die: the first always, then while the stop score is at least the cut."""
+        if not self.members:
+            return []
+        ks = list(self.members)
+        r = np.array([self.R[i, self.members[k]].max() for k in ks])
+        s = np.array([self.T[i, self.members[k]].max() for k in ks])
+        key = np.zeros(len(ks))
+        if self.tie is not None:
+            row = self.tie[i]
+            for j, k in enumerate(ks):
+                key[j] = row[self.members[k]].mean()
+        o = sorted(range(len(ks)), key=lambda x: (-r[x], -key[x], self.first[ks[x]]))
+        out, asking = [], True
+        for n, x in enumerate(o):
+            if n >= 1 and s[x] < self.cut:
+                asking = False
+            out.append((ks[x], float(r[x]), float(s[x]), asking))
+        return out
+
+    def place(self, i, die):
+        if die not in self.first:
+            self.first[die] = self.placed
+        self.members[die].append(i)
+        self.placed += 1
+
+
+def simulate(order, dies, R, T, cut=CUT, tie=None):
+    """Questions a reviewer answers to place every coin, given the true dies: for each coin, the asked dies up to
+    and including its own; a coin whose die was not asked (a miss) costs the rank of its die in the full list.
+    tie: Placer's. Returns {"decisions", "misses", "miss_cost"}."""
+    p = Placer(R, T, cut, tie)
+    out = {"decisions": 0, "misses": 0, "miss_cost": 0}
+    for i, d in zip(order, dies):
+        cands = p.candidates(i)
+        if cands:
+            asked = [c[0] for c in cands if c[3]]
+            if d in asked:
+                out["decisions"] += asked.index(d) + 1
+            else:
+                out["decisions"] += len(asked)
+                if d in p.members:
+                    extra = [c[0] for c in cands].index(d) + 1 - len(asked)
+                    out["decisions"] += extra
+                    out["misses"] += 1
+                    out["miss_cost"] += len(asked) + extra
+        p.place(i, d)
+    return out

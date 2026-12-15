@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "diestudy"
+version = "0.3.0"
+description = "Computer-assisted die studies for hand-struck coinages"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "diestudy/xfeat/LICENSE"]
+authors = [{name = "Petr Berlizov"}]
+classifiers = ["Programming Language :: Python :: 3", "Operating System :: OS Independent",
+               "Intended Audience :: Science/Research", "Topic :: Scientific/Engineering :: Image Recognition"]
+requires-python = ">=3.10"
+dependencies = ["numpy", "scipy", "opencv-python-headless", "scikit-image", "scikit-learn", "pandas",
+                "networkx", "matplotlib", "joblib", "pillow", "rdflib", "openpyxl", "threadpoolctl"]
+
+[project.optional-dependencies]
+xfeat = ["torch"]
+deep = ["torch", "timm"]
+
+[project.scripts]
+diestudy = "diestudy.cli:main"
+
+[tool.setuptools]
+packages = ["diestudy", "diestudy.xfeat", "diestudy.models", "diestudy.models.net", "diestudy.models.embed"]
+
+[tool.setuptools.package-data]
+"diestudy.xfeat" = ["xfeat.pt", "LICENSE"]
+"diestudy.models" = ["link_*.json", "README.md", "models.json", "MODEL_CARD.md"]
+"diestudy.models.net" = ["nets.json", "link_*.json", "README.md"]
+"diestudy.models.embed" = ["embed.json", "README.md"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

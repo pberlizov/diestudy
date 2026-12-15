@@ -1,0 +1,57 @@
+{
+ "networks": [
+  {
+   "file": "archive_f0s0.pt",
+   "sha256": "7db6bfa6ac82ebd4c2a015bf26edeaf6ba303dcd3eb6a87167e0dea5b4fe3953",
+   "bytes": 20815453,
+   "seed": 0,
+   "trained_on": "RRDP archive folds 1-4 (bar B27), pass-1 alignment crops of photocopy pairs",
+   "epochs": 15,
+   "val_auc": 0.9244
+  },
+  {
+   "file": "archive_f0s1.pt",
+   "sha256": "b9ce937cb33a343f44251b3932455271eed20f8e5816af4cd396d822379df2c4",
+   "bytes": 20815453,
+   "seed": 1,
+   "trained_on": "RRDP archive folds 1-4 (bar B27), pass-1 alignment crops of photocopy pairs",
+   "epochs": 16,
+   "val_auc": 0.9654
+  }
+ ],
+ "width": 32,
+ "pair_image_size": 192,
+ "link_model": "link_archive_net.json",
+ "setting": {
+  "linkage": "average",
+  "threshold": 0.3
+ },
+ "link_model_columns": [
+  "log_inliers",
+  "inlier_ratio",
+  "ssim_dist",
+  "cs_mean",
+  "ncc",
+  "hp_ncc",
+  "search_corr",
+  "log_g_inliers",
+  "g_ratio",
+  "patch_agree",
+  "loc_min",
+  "loc_neg",
+  "loc_blob",
+  "xf_log_inliers",
+  "xf_ratio",
+  "xf_hp_ncc",
+  "logit",
+  "hmax"
+ ],
+ "link_model_fit": "fold 0's network arm of benchmarks/archive_eval.py: 500,000 of 3,200,596 pass-1 pairs of folds 1-4, grouped by issue, scikit-learn 1.7.2 (another version fits a slightly different model)",
+ "link_model_checks": {
+  "nero_b85_p_network": {"pairs": 206761, "max_abs_diff": 7.3e-13},
+  "corpus_nummorum_b107_p_network": {"pairs": 386354, "max_abs_diff": 6.2e-13}
+ },
+ "other_link_models": {
+  "link_greek_net.json": "the same 18 columns fitted on every Corpus Nummorum development pair (424,369 pairs, 316 groups; bar B109a), for Greek collections"
+ }
+}

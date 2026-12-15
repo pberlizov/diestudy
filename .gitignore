@@ -1,0 +1,5 @@
+# weights: fetched by `diestudy weights fetch`, never committed (diestudy/models/MODEL_CARD.md)
+diestudy/models/net/*.pt
+diestudy/models/embed/*.pt
+__pycache__/
+.view/
