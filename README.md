@@ -105,9 +105,6 @@ reader.
 
 ## Credits
 
-Emanuel Mayer and Frédérique Duyrat of DIEGEST at the Ashmolean Museum in Oxford guided the way die-study tools are
-measured here. The work began in Prof. Eurydice Georganteli's course HAA 174 at Harvard.
-
 XFeat (Potje et al., CVPR 2024) is part of the package with its own Apache License 2.0, and the review page uses IBM
 Plex with its SIL Open Font License. The tests use the Roman Republican Die Project of the American Numismatic Society
 through Nomisma, with the Juillac set of the ACCADIL project (Labedan et al. 2025) and Corpus Nummorum.
