@@ -44,7 +44,7 @@ def test_measured_run_writes_xhstop_scores_and_the_place_view_reads_them(tmp_pat
     assert pairs.pick.sum() == info["picks_scored"] and pairs.hmax.notna().all()
     keys, R, T, rule, tie = placement.load(out)[("T", "obv")]
     assert rule == "xhstop_maxrank" and R.shape == (40, 40)
-    assert tie is not None and tie.shape == (40, 40)  # B112's key: the embedding cosine
+    assert tie is not None and tie.shape == (40, 40)  # the tie key: the embedding cosine
     assert np.isfinite(R).all() and np.isfinite(T).all()
 
     # a truthful reviewer in the Place view answers the questions ranking.simulate counts on the saved matrices

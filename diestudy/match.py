@@ -473,7 +473,7 @@ def guided_matches(fa, fb, T, radius=14.0, ratio=0.9, tree_a=None):
 
 
 def patch_agreement(a, b, valid, grid=8, thresh=0.3):
-    """Share of coin patches whose fine detail correlates above thresh: robust to wear confined to some areas."""
+    """Share of coin patches whose fine detail correlates above thresh. Wear confined to some areas lowers it little."""
     h, w = a.shape
     ys = np.linspace(0, h, grid + 1).astype(int)
     xs = np.linspace(0, w, grid + 1).astype(int)

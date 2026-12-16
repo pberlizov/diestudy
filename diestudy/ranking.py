@@ -19,16 +19,16 @@ die-mate outside it scores 0. Three additions recover most of those misses:
   values       the picks' scores put on D's scale without labels: the network's hmax and the embedding's cosine,
                each mapped by an isotonic fit on the listed pairs against D. The stop score is the hmax value; the
                rank score the larger of the two (rule xhstop_maxrank).
-Each step was registered and read on held-out die studies before it was adopted.
+Each step was tested on held-out die studies, against a target fixed in advance, before it was adopted.
 
 Dies are ranked by their best member's rank score. In a large set the score also gains the coin's mean embedding
-cosine to the die's members (soft, B114a: 9.0 % fewer decisions on the archive's whole coinages), and dies still
-equal are ordered by that mean (B112) and then by age (the die's first coin).
+cosine to the die's members (the soft term: 9.0 % fewer decisions on the archive's whole coinages), and dies still
+equal are ordered by that mean and then by age (the die's first coin).
 
 When the reviewer places a coin's obverse before its reverse, the reverse dies already placed with that obverse die
-come first in the reverse's ranking, each part in rank order (the die-pair prior, B115a: 12.7 % fewer decisions on the
-archive's whole coinages. On Corpus Nummorum silver, B115b measured 0.8454 x the decisions without it, short of
-its registered bar of 0.7929).
+come first in the reverse's ranking, each part in rank order (the die-pair prior: 12.7 % fewer decisions on the
+archive's whole coinages. On Corpus Nummorum silver it needed 0.8454 times the decisions without it, short of the
+target of 0.7929 set before that test).
 """
 from collections import defaultdict
 
@@ -36,7 +36,7 @@ import numpy as np
 
 CUT = 0.5
 SMALL_SET = 250  # largest set (sides of one type and side) whose every pair pass 1 scores
-SOFT = 1.0  # weight of the mean embedding cosine in a large set's rank score (B114a)
+SOFT = 1.0  # weight of the mean embedding cosine in a large set's rank score
 
 
 def maxmin(D, chunk=8):
@@ -176,7 +176,7 @@ class Placer:
             r = np.empty(len(ks))
             for j, k in enumerate(ks):
                 m = self.members[k]
-                r[j] = Ri[m].max() + self.soft * row[m].mean()  # online_dev.die_scores' soft:L, in its dtypes
+                r[j] = Ri[m].max() + self.soft * row[m].mean()  # dtypes as in the measured reference
         else:
             r = np.array([self.R[i, self.members[k]].max() for k in ks])
         s = np.array([self.T[i, self.members[k]].max() for k in ks])

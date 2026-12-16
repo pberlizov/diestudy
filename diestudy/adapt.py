@@ -1,5 +1,6 @@
-"""Learning from the reviewer (tested 2026-11-06, bar B17, NOT adopted: no gain on synthetic studies, whose true links
-scored below 0.01 were never asked; BCubed F1 -0.02 on RRDP dev groups, where the review's hard pairs bias the fit).
+"""Learning from the reviewer (tested 2026-11-06 and left out of the defaults: no gain on synthetic studies, whose
+true links scored below 0.01 were never asked; BCubed F1 -0.02 on RRDP development groups, where the review's hard
+pairs bias the fit).
 
 The shipped models were fitted on other coins; on photographs unlike theirs the link
 probabilities drift (true links scored too low, say). The reviewer's answers are labels for exactly those pairs:

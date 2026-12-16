@@ -1,4 +1,4 @@
-"""The aligned-pair network, a second opinion on each pair (the research's bars B22b to B28).
+"""The aligned-pair network, a second opinion on each pair.
 
 Coin B is warped into coin A's frame by an alignment, both are cropped to A's inner disc at 192 pixels with every
 pixel outside the disc both coins share set to zero, and a residual network of 5.2 million weights reads the two
@@ -10,7 +10,7 @@ The shipped networks (nets.json) are the archive networks: two seeds trained on 
 Their link model, link_archive_net.json, reads pass 1's 16 features with the networks' logit and hmax, fitted on
 500,000 pairs of the same folds. The research scored every new collection with them (Nero, Corpus Nummorum and
 HCR); diestudy.ranking's measured review rests on it. The networks run here on the CPU in float32; the research
-ran them on the GPU in bfloat16, which moves logits by a few hundredths (bar B26: within 0.25 on 99 % of pairs).
+ran them on the GPU in bfloat16, which moves logits by a few hundredths (a test held them within 0.25 on 99 % of pairs).
 
 The weights (21 MB each) are fetched with `diestudy weights fetch` (diestudy.weights) and checked against the
 checksums in nets.json before loading. DIESTUDY_NET_DIR names another folder with its own nets.json, networks and
@@ -24,7 +24,7 @@ import os
 import cv2
 import numpy as np
 
-R = int(os.environ.get("DIESTUDY_RES", "192"))  # pair image size; 384 only for bar B69's networks
+R = int(os.environ.get("DIESTUDY_RES", "192"))  # pair image size; 384 only for networks trained at that size
 NET_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models", "net")
 COLUMNS = ["logit", "hmax"]
 

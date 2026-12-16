@@ -1,10 +1,9 @@
-"""diestudy.ranking gives exactly the decisions of the research replays it was ported from.
+"""diestudy.ranking gives exactly the decisions of the reference code its measurements ran.
 
-The reference functions below are frozen copies of the research code the registered reads ran (kept in the private
-research repository: shortlist_dev.py maxmin, guided_dense and tiered; pass2x2.py replay, the expansion pairs and the
-p_c and p_xh values of rule xhstop_maxrank; b75_ranked.py guided and its score dictionary; b90_rerank.py top3;
-online_dev.py's guided_online under max|embmean, soft:1.0|embmean and the die-pair prior), so any change in the library
-that moves a decision fails here.
+The reference functions below are frozen copies of that code: the dense and tiered guided reviews, the expansion
+pairs and the p_c and p_xh values of rule xhstop_maxrank, the guided review with its score dictionary, top3, and the
+online review with the embedding tie key, the soft term and the die-pair prior. Any change in the library that moves
+a decision fails here.
 """
 from collections import defaultdict
 
@@ -16,7 +15,7 @@ from diestudy import ranking
 torch = pytest.importorskip("torch")
 
 
-# ---- frozen reference (research code at dd64d71) ----
+# ---- frozen reference: the code of the measurements ----
 def ref_maxmin(D, dev, chunk=8):
     X = torch.from_numpy(D).to(dev)
     M = torch.zeros_like(X)
@@ -57,7 +56,7 @@ def ref_guided_dense(order, dies, R, T, cut=0.5):
 
 
 def ref_online_embmean(order, dies, R, T, E, cut=0.5):
-    """online_dev.py's guided_online under rank mode max|embmean (B112), frozen: die_scores, die_order and the
+    """The online review under rank mode max|embmean (the embedding tie key), frozen: die_scores, die_order and the
     decision loop, without refits, greedy order or details."""
     def die_scores(Ri, members, ks, aux):
         out, key = np.empty(len(ks)), np.zeros(len(ks))
@@ -114,7 +113,7 @@ def ref_replay(Dstop, Drank, Lrank, C, order, dies, dev):
 
 
 def ref_xhstop_maxrank(D, listed, cos, LH, XH, k):
-    """pass2x2.one's expansion pairs, p_c and p_xh, and the xhstop_maxrank matrices."""
+    """The expansion pairs, p_c and p_xh, and the xhstop_maxrank matrices of the reference."""
     from sklearn.isotonic import IsotonicRegression
     N = len(D)
     ia, ib = np.nonzero(np.triu(listed, 1))
@@ -138,7 +137,7 @@ def ref_xhstop_maxrank(D, listed, cos, LH, XH, k):
 
 
 # ---- synthetic die studies ----
-def ref_b75_guided(coins, dies, score, ranked_fix=True, cut=0.5):  # b75_ranked.py guided
+def ref_guided(coins, dies, score, ranked_fix=True, cut=0.5):  # the guided review of the measurements
     members, first = defaultdict(list), {}
     cost = miss = miss_cost = 0
     found_so_far = []
@@ -168,7 +167,7 @@ def ref_b75_guided(coins, dies, score, ranked_fix=True, cut=0.5):  # b75_ranked.
     return cost, miss, miss_cost, found_so_far
 
 
-def ref_b90_top3(pairs_a, pairs_b, s, n):  # b90_rerank.py add_candidates + second_order, top3 only
+def ref_top3(pairs_a, pairs_b, s, n):  # second-order paths, top3 only
     a, b = np.asarray(pairs_a, dtype=int), np.asarray(pairs_b, dtype=int)
     M = np.zeros((n, n))
     np.maximum.at(M, (a, b), s)
@@ -182,7 +181,7 @@ def ref_b90_top3(pairs_a, pairs_b, s, n):  # b90_rerank.py add_candidates + seco
     return ((M + t3) / 2)[a, b]
 
 
-def ref_b75_score(pairs_a, pairs_b, v):  # b75_ranked.py make_groups, the score of one group
+def ref_group_score(pairs_a, pairs_b, v):  # the score of one group
     score = defaultdict(dict)
     for u, w, p in zip(pairs_a, pairs_b, v):
         score[u][w] = max(p, score[u].get(w, 0.0))
@@ -275,13 +274,13 @@ def test_small_set_planted_change_is_caught():
 
 @pytest.mark.parametrize("seed", range(6))
 @pytest.mark.parametrize("share", [1.0, 0.6])
-def test_small_set_rule_matches_b90_top3_under_b75(seed, share):
+def test_small_set_rule_matches_the_top3_reference(seed, share):
     """Every pair scored (share 1.0), and a set where pass 1 left some pairs out (unlisted pairs score 0 and get no
-    second-order value, as in the research read). Pairs are given in coin order, as the research pair files are."""
+    second-order value, as in the measurements). Pairs are given in coin order, as the measured pair files are."""
     D, listed, C, _, _, order, dies = hard_small_study(seed, share)
     ia, ib = np.nonzero(np.triu(listed, 1))
-    v = ref_b90_top3(ia, ib, D[ia, ib].astype(np.float64), len(D))
-    ref = ref_b75_guided(order, dies, ref_b75_score(ia, ib, v))
+    v = ref_top3(ia, ib, D[ia, ib].astype(np.float64), len(D))
+    ref = ref_guided(order, dies, ref_group_score(ia, ib, v))
     R, T = ranking.small_set_scores(D, listed)
     got = ranking.simulate(order, dies, R, T)
     assert (got["decisions"], got["misses"], got["miss_cost"]) == ref[:3]
@@ -289,7 +288,7 @@ def test_small_set_rule_matches_b90_top3_under_b75(seed, share):
 
 
 @pytest.mark.parametrize("seed", range(6))
-def test_xhstop_maxrank_matches_pass2x2(seed):
+def test_xhstop_maxrank_matches_the_reference(seed):
     D, listed, C, cos, H, order, dies = study(seed)
     LH = np.where(listed, H, np.nan)
     Ds, Dr, L, E_ref, pxh_ref, pc_ref = ref_xhstop_maxrank(D, listed, cos, LH, H, k=5)
@@ -313,9 +312,9 @@ def test_planted_change_is_caught():
 
 
 @pytest.mark.parametrize("seed", range(6))
-def test_tie_key_matches_b112_max_embmean(seed):
+def test_tie_key_matches_the_reference(seed):
     """Large-set scores with plateaus (as isotonic values make them): the library's tie key orders tied dies as
-    online_dev.py's max|embmean, and it changes the count against age order, so the comparison is not vacuous."""
+    the reference's max|embmean, and it changes the count against age order, so the comparison is not vacuous."""
     D, listed, C, cos, H, order, dies = study(seed)
     LH = np.where(listed, H, np.nan)
     E = ranking.picks(cos, listed, k=5)
@@ -350,7 +349,7 @@ def test_placer_asks_first_die_always_and_stops_at_cut():
     assert [x[0] for x in c] == ["a", "b"] and c[0][3] is True and c[1][3] is False
 
 
-# ---- frozen reference: online_dev.py at a301803 (e9ecebc2753d80ff, the code B114 and B115 ran) ----
+# ---- frozen reference: the online review that measured the soft term and the die-pair prior ----
 def ref_die_scores(Ri, members, ks, mode, aux=None):
     base, _, tie = mode.partition("|")
     out, key = np.empty(len(ks)), np.zeros(len(ks))
@@ -434,8 +433,8 @@ def obverse_dies(order, dies, seed, share=0.8, known=0.9, n_obv=12):
 
 
 @pytest.mark.parametrize("seed", range(6))
-def test_soft_matches_b114_soft_embmean(seed):
-    """A large set's default ranking (tie matrix with soft 1.0) gives online_dev.py's soft:1.0|embmean decisions."""
+def test_soft_matches_the_reference(seed):
+    """A large set's default ranking (tie matrix with soft 1.0) gives the reference's soft:1.0|embmean decisions."""
     R, T, cos32, order, dies = plateau_study(seed)
     dk = dict(zip(order, dies))
     got = ranking.simulate(order, dies, R, T, tie=cos32)
@@ -453,7 +452,7 @@ def test_soft_changes_the_count():
 
 
 def test_soft_planted_order():
-    """online_dev.py's planted check: with soft 0.01, die 0 (2.501, mean cosine 0.1) and die 1 (2.500, 0.9) swap,
+    """The reference's planted check: with soft 0.01, die 0 (2.501, mean cosine 0.1) and die 1 (2.500, 0.9) swap,
     and die 2 (0.9, cosine 1.0) stays last."""
     R = np.zeros((4, 4))
     R[3, :3] = [2.501, 2.500, 0.9]
@@ -468,7 +467,7 @@ def test_soft_planted_order():
 
 
 def test_pair_prior_planted_toy():
-    """online_dev.py's planted check: coin 3 (die B, obverse o2) ranks A, C, then its own B: 3 questions. Coin 1
+    """The reference's planted check: coin 3 (die B, obverse o2) ranks A, C, then its own B: 3 questions. Coin 1
     placed o2 with B, so the prior shows B first (1 question). Without the other side's dies nothing changes."""
     R, T = np.full((4, 4), 0.1), np.full((4, 4), 0.1)
     R[3, 0], R[3, 2], R[3, 1] = 2.9, 2.8, 2.1
@@ -482,9 +481,9 @@ def test_pair_prior_planted_toy():
 
 
 @pytest.mark.parametrize("seed", range(6))
-def test_pair_prior_matches_b115(seed):
-    """The die-pair prior gives online_dev.py's pair+MODE decisions on a large set (pair+soft:1.0|embmean, B115a)
-    and a small one (pair+max, B115b), and it changes the count."""
+def test_pair_prior_matches_the_reference(seed):
+    """The die-pair prior gives the reference's pair+MODE decisions on a large set (pair+soft:1.0|embmean)
+    and a small one (pair+max), and it changes the count."""
     R, T, cos32, order, dies = plateau_study(seed)
     dk = dict(zip(order, dies))
     pair = obverse_dies(order, dies, seed)
@@ -499,7 +498,8 @@ def test_pair_prior_matches_b115(seed):
 
 
 def test_pair_prior_control_permuted_obverses_cost_more():
-    """The control of B115: obverse dies permuted across the coins keep the sets' sizes and lose the die pairing.
+    """The control of the die-pair prior: obverse dies permuted across the coins keep the sets' sizes and lose the die
+    pairing.
     With one obverse die per reverse die and no wrong label, the true pairing can only save decisions; it must save
     some, and more than the permuted labels."""
     gain, gain_perm = 0, 0

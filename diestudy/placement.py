@@ -49,7 +49,7 @@ def plan(keys, listed_pairs, C=None, cache_dir=None, embed_model=None, k=None):
 
 def tie_key(p, rule):
     """The matrix that orders dies tied on rank score (diestudy.ranking.Placer's tie): the embedding cosine under rule
-    xhstop_maxrank, where B112 measured it; None (age order) otherwise."""
+    xhstop_maxrank, the only rule it was measured on; None (age order) otherwise."""
     return p["cos"] if rule == "xhstop_maxrank" else None
 
 
@@ -65,7 +65,7 @@ def scores(p, pairs):
     listed = L[a, b]
     pv = np.clip(np.nan_to_num(sub.p.values[listed].astype(np.float64)), 0.0, 1.0)
     if n <= ranking.SMALL_SET or p["C"] is None:
-        D = _matrix(n, a[listed], b[listed], pv)  # float64, as the research read the pair files (B90)
+        D = _matrix(n, a[listed], b[listed], pv)  # float64, as in the measurements
         np.fill_diagonal(D, 0.0)
         R, T = ranking.small_set_scores(D, L)
         return R, T, "top3"

@@ -3,7 +3,7 @@
 Each new coin is compared with the archive's coins of its type and side (every one up to 250, above that its 80 best
 by the coarse screen), every pair is scored as in a die study, and the known dies are ranked by the link probability
 of their best-matching coin. When even the best die stays under p 0.5 the coin is reported as a new die. The
-archive-wide test of this task, each archive coin held out in turn, is the research's bar B27.
+archive-wide test of this task left each archive coin out in turn.
 
 Outputs in OUT: identify.csv (one row per new coin and ranked die) and review/index.html, which shows each new coin
 aligned to the best coin of each proposed die, so a numismatist confirms or rejects the match.

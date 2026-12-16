@@ -1,6 +1,6 @@
 """Calibrated die-link probabilities for pair features.
 
-A logistic model on a few robust features, then isotonic recalibration of out-of-fold scores, with folds that keep
+A logistic model on a few stable features, then isotonic recalibration of out-of-fold scores, with folds that keep
 whole groups (types, hoards or sets) together so no group is scored by a model that saw it. The probabilities fit()
 returns are nested: the isotonic map applied to a held-out fold is fitted on the other folds only, so no group's
 probabilities depend on its own labels.

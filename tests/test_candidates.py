@@ -28,7 +28,7 @@ def test_coarse_scores_find_a_turned_rescaled_copy(tmp_path):
     np.fill_diagonal(S, -1)
     hits = sum(coin_of[order[int(np.argmax(S[i]))]] == coin_of[k] for i, k in enumerate(order))
     assert hits >= 9, hits
-    # the new-coin shortlist (identify.py, bar B29): each copy as a query against the five originals, with
+    # the new-coin shortlist (identify.py): each copy as a query against the five originals, with
     # full_below lowered so the screen runs; its own original must be among its two best
     orig = [k for k, p in zip(ks, paths) if p.endswith("a.png")]
     copies = [k for k, p in zip(ks, paths) if p.endswith("b.png")]

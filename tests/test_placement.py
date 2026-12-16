@@ -86,8 +86,8 @@ def test_scores_choose_the_rule_by_set_size(tmp_path):
 
 
 def test_session_with_tie_key_asks_what_simulate_counts_and_saves_it(tmp_path):
-    """Large-set scores with plateaus and B112's key: the session, a saved-and-loaded session and simulate agree,
-    and the key changes the count against age order."""
+    """Large-set scores with plateaus and the embedding tie key: the session, a saved-and-loaded session and simulate
+    agree, and the key changes the count against age order."""
     for seed in range(4):
         D, listed, C, cos, H, order, dies = study(seed)
         E = ranking.picks(cos, listed, k=5)

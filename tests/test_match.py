@@ -157,7 +157,7 @@ def test_keep_unit_search_still_finds_large_scale_and_leaves_unit_pairs_alone():
 
 
 def test_peak_search_finds_planted_scale_and_turn_like_the_full_search():
-    """B18: refining only around the best coarse candidates must still recover a planted scale and turn, with the
+    """Refining only around the best coarse candidates must still recover a planted scale and turn, with the
     full search's correlation, from at most 45 fine hypotheses."""
     _, _, spec, rng = _coin(4)
     A, _ = _prepared(synth.photograph(spec, rng, out_size=520, realistic=True))
@@ -225,7 +225,7 @@ def test_pair_query_guided_matches_equal_the_ball_query(monkeypatch):
 
 
 def test_float32_search_equals_the_float64_reference():
-    """B20: OpenCV's float32 transforms read through the shift window give the reference's hypotheses (same angle,
+    """OpenCV's float32 transforms read through the shift window give the reference's hypotheses (same angle,
     scale and shift; correlation within 1e-5). Control: a one-pixel offset of the image under the window is caught."""
     _, _, spec, rng = _coin(4)
     A, _ = _prepared(synth.photograph(spec, rng, out_size=520, realistic=True))
@@ -243,8 +243,9 @@ def test_float32_search_equals_the_float64_reference():
 
 
 def test_hypotheses_list_leaves_the_score_alone_and_holds_the_chosen_alignment():
-    """B22b reads every hypothesis the scorer tests; asking for them must change nothing, and the alignment the scorer
-    chooses must be among them. Control: a pair turned 20 degrees gives hypotheses that differ from the identity."""
+    """The network reads every hypothesis the scorer tests; asking for them must change nothing, and the alignment the
+    scorer chooses must be among them. Control: a pair turned 20 degrees gives hypotheses that differ from the
+    identity."""
     _, _, spec, rng = _coin(3)
     A, fa = _prepared(synth.photograph(spec, rng, out_size=520, realistic=True))
     R = cv2.getRotationMatrix2D((256, 256), -20.0, 1.07)
