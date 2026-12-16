@@ -90,6 +90,19 @@ def test_answers_change_dies_and_are_saved(live):
     assert json.load(open(os.path.join(path, "decisions.json")))["decisions"] == []
 
 
+def test_a_question_says_when_its_aligned_coin_carries_the_red_box(run_dir):
+    """The question's box flag, which adds the red box sentence on the page, follows the pair's loc_box, as the box
+    drawn on coin B does. Control: the same question without a loc_box has no flag."""
+    path, cache, ks, die = run_dir
+    q = serve.Study(path, cache).questions()[0]
+    assert q["box"] is False
+    pairs = pd.read_csv(os.path.join(path, "pairs.csv"), keep_default_na=False)
+    pairs.loc[(pairs.key_a == q["a"]) & (pairs.key_b == q["b"]), "loc_box"] = "20,30,80,90"
+    pairs.to_csv(os.path.join(path, "pairs.csv"), index=False)
+    q2 = serve.Study(path, cache).questions()[0]
+    assert (q2["a"], q2["b"], q2["box"]) == (q["a"], q["b"], True)
+
+
 def test_unreadable_coin_leaves_the_count(live):
     study, port, token, ks, die, path = live
     lone = [k for k in ks if die[k] == 3][0]

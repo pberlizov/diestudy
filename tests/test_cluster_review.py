@@ -52,6 +52,13 @@ def test_conflict_triangle_found():
     assert len(out) == 1 and out[0][1] == "b"
 
 
+def test_conflicts_skip_an_image_paired_with_itself():
+    # a pairs.csv written by 0.4.0 can hold (k, k) when two coins share one photograph
+    out = cluster.conflicts({"a": 0, "b": 0, "c": 0}, [("a", "a"), ("a", "b"), ("b", "c"), ("a", "c")],
+                            [0.999, 0.95, 0.95, 0.02])
+    assert len(out) == 1 and out[0][1] == "b"
+
+
 def test_review_page_escapes_labels(tmp_path):
     rng = np.random.default_rng(0)
     typ = synth.make_type(rng)

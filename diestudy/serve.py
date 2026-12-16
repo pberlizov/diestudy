@@ -22,9 +22,10 @@ import cv2
 import numpy as np
 import pandas as pd
 
-from . import batch, cluster, estimate, match, placement, review, style
+from . import batch, cluster, default_jobs, estimate, match, placement, review, style
 
 KEY = re.compile(r"^[0-9a-f]{16}$")
+BOX = re.compile(r"^\d+,\d+,\d+,\d+$")  # loc_box: the area of strongest local disagreement, x0,y0,x1,y1
 DECISIONS = ("same", "different", "unsure")
 
 
@@ -36,6 +37,8 @@ class Study:
     """Dies of one scored study under the decisions made so far."""
 
     def __init__(self, run_dir, cache_dir=None, p_col="p", threshold=None, linkage=None, decisions_path=None):
+        self.run_dir = run_dir
+        self._args = (cache_dir, p_col, threshold, linkage, decisions_path)
         info_path = os.path.join(run_dir, "run.json")
         info = json.load(open(info_path)) if os.path.exists(info_path) else {}
         self.study = str(info.get("study", "die study"))
@@ -89,17 +92,39 @@ class Study:
                 s.rule = rule
                 s.restore(saved.get("%s|%s" % g, []))
                 self.sessions[g] = s
-        # the die-pair prior: a reverse set ranks first the dies already placed with the coin's placed obverse die
+        # the die-pair prior: a reverse set ranks first the dies already placed with the coin's placed obverse die.
+        # Under top3_diffused on both sides the two sides are placed together (placement.link_sides): each side's
+        # prior reads the other's dies, and the side the ranking is surer of goes first (placement.next_side).
+        self.coin, self.joint = coin, set()
+        for (typ, side), s in self.sessions.items():
+            obv = self.sessions.get((typ, "obv"))
+            if side == "rev" and obv is not None and s.rule == obv.rule == "top3_diffused":
+                placement.link_sides(obv, s, coin)
+                self.joint.add(typ)
         rev_of = {(coin[k], g[0]): k for g, ks in self.groups.items() if g[1] == "rev" for k in ks if k in coin}
         for (typ, side), s in self.sessions.items():
             obv = self.sessions.get((typ, "obv"))
-            if side == "rev" and obv is not None:
+            if side == "rev" and obv is not None and typ not in self.joint:
                 s.other = (lambda o=obv, t=typ: {rev_of[(coin[k], t)]: d for k, d in o.log
                                                   if (coin.get(k), t) in rev_of})
                 s._rebuild()
 
     def _same_group(self, a, b):
         return a != b and a in self.group_of and self.group_of.get(a) == self.group_of.get(b)
+
+    def reload(self):
+        """Read the study folder again after a rerun; the answers are in decisions.json, the undo history starts over."""
+        fresh = Study(self.run_dir, *self._args)
+        with self.lock:
+            self.__dict__.update({k: v for k, v in fresh.__dict__.items() if k != "lock"})
+
+    def files(self):
+        """The study's result files and whether answers were given after the report was written."""
+        path = {n: os.path.join(self.run_dir, f) for n, f in FILES.items()}
+        have = {n: os.path.exists(p) for n, p in path.items()}
+        stale = have["report"] and os.path.exists(self.decisions_path) and \
+            os.path.getmtime(self.decisions_path) > os.path.getmtime(path["report"])
+        return {"have": have, "stale": bool(stale)}
 
     # dies and questions
     def group_list(self):
@@ -151,7 +176,8 @@ class Study:
                         "die_b": sorted(k for k, d in die_of.items() if d == db) if db != da else [],
                         "label_a": self.label.get(r.key_a, r.key_a), "label_b": self.label.get(r.key_b, r.key_b),
                         "url_a": review._safe_url(self.url.get(r.key_a)), "url_b": review._safe_url(self.url.get(r.key_b)),
-                        "inliers": int(getattr(r, "g_inliers", 0) or 0)})
+                        "inliers": int(getattr(r, "g_inliers", 0) or 0),
+                        "box": bool(BOX.match(str(getattr(r, "loc_box", "") or "")))})
         return out
 
     def state(self):
@@ -199,7 +225,13 @@ class Study:
         g = gs[gi]
         s = self.sessions[g]
         k = s.current()
+        joint, nxt = g[0] in self.joint, gi
+        if joint:  # the side to place next, which may be this coin's other side
+            side = placement.next_side(self.sessions[(g[0], "obv")], self.sessions[(g[0], "rev")], self.coin)
+            if side is not None and (g[0], side) in gs:
+                nxt = gs.index((g[0], side))
         return {"groups": ["%s, %s" % (t, "obverse" if sd == "obv" else "reverse") for t, sd in gs], "g": gi,
+                "joint": joint, "next": nxt,
                 "rule": s.rule, "placed": len(s.log), "total": len(s.order), "dies": s.n_dies, "coin": k,
                 "label": self.label.get(k, k) if k else None, "url": review._safe_url(self.url.get(k)) if k else None,
                 "candidates": s.candidates()[:80],
@@ -318,10 +350,43 @@ class Study:
                 img[~v] = 255
         img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
         box = str(getattr(r, "loc_box", "") or "")
-        if view in ("b", "d") and r is not None and (r.key_a, r.key_b) == (a, b) and re.match(r"^\d+,\d+,\d+,\d+$", box):
+        if view in ("b", "d") and r is not None and (r.key_a, r.key_b) == (a, b) and BOX.match(box):
             x0, y0, x1, y1 = (int(v) for v in box.split(","))
             cv2.rectangle(img, (x0, y0), (x1, y1), (40, 40, 220), 3)
         return cv2.resize(img, (size, size), interpolation=cv2.INTER_AREA)
+
+
+FILES = {"report": "report.html", "plates": "plates.html", "workbook": "study.xlsx", "folder": "."}
+
+
+class Updater:
+    """Runs the study again with the answers given so far (pipeline.rerun), one run at a time, then reloads it."""
+
+    def __init__(self, study):
+        self.study, self.state, self.error, self.lock = study, "idle", None, threading.Lock()
+
+    def start(self, jobs=None):
+        with self.lock:
+            if self.state == "running":
+                return False
+            self.state, self.error = "running", None
+        threading.Thread(target=self._go, args=(jobs or default_jobs(),), daemon=True).start()
+        return True
+
+    def _go(self, jobs):
+        from . import pipeline
+        try:
+            pipeline.rerun(self.study.run_dir, jobs=jobs)
+            self.study.reload()
+            self.state = "done"
+        except Exception as e:  # shown on the page in one sentence; the details go to the terminal
+            import traceback
+            traceback.print_exc()
+            self.error = str(e) if isinstance(e, (ValueError, OSError)) else "%s: %s" % (type(e).__name__, e)
+            self.state = "failed"
+
+    def status(self):
+        return dict(self.study.files(), update=self.state, error=self.error)
 
 
 def page():
@@ -334,8 +399,11 @@ FONT_NAMES = {f for _, _, f, _ in style.FONTS}
 PAGE = page()
 
 
-def make_handler(study, token, port):
+def make_handler(study, token, port, home=None):
+    """home: address of the start page that opened this review, linked from the page; None for none."""
     hosts = {"127.0.0.1:%d" % port, "localhost:%d" % port}
+    updater = Updater(study)
+    home = home if home and re.match(r"^http://127\.0\.0\.1:\d+/$", home) else ""
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "diestudy"
@@ -378,8 +446,10 @@ def make_handler(study, token, port):
             try:
                 if u.path == "/":
                     nonce = secrets.token_urlsafe(12)
-                    body = PAGE.replace("__TOKEN__", token).replace("__NONCE__", nonce)
+                    body = PAGE.replace("__TOKEN__", token).replace("__NONCE__", nonce).replace("__HOME__", home)
                     return self._send(200, body, "text/html; charset=utf-8", nonce=nonce)
+                if u.path == "/api/files":
+                    return self._json(updater.status())
                 if u.path == "/favicon.ico":  # browsers ask for it, and a 404 shows as an error in their console
                     return self._send(204, b"", "image/x-icon")
                 if len(parts) == 3 and parts[1] == "fonts" and parts[2] in FONT_NAMES:
@@ -433,6 +503,16 @@ def make_handler(study, token, port):
                     study.set_unreadable(str(body["key"]), bool(body.get("value", True)))
                 elif path == "/api/undo":
                     study.undo()
+                elif path == "/api/update":
+                    updater.start()
+                    return self._json(updater.status())
+                elif path == "/api/open":
+                    what = str(body["what"])
+                    if what not in FILES or not os.path.exists(os.path.join(study.run_dir, FILES[what])):
+                        raise KeyError("no such file")
+                    from . import start
+                    start.open_path(os.path.join(study.run_dir, FILES[what]))
+                    return self._json({"opened": what})
                 elif path == "/api/place":
                     gi = int(body["g"])
                     die = None if body.get("die") is None else int(body["die"])
@@ -448,17 +528,17 @@ def make_handler(study, token, port):
     return Handler
 
 
-def server(run_dir, port=8765, cache=None, **kw):
+def server(run_dir, port=8765, cache=None, home=None, **kw):
     """The study and an HTTP server bound to 127.0.0.1 (not started). port=0 picks a free port."""
     study = Study(run_dir, cache, **kw)
-    httpd, token = _bind(study, port)
+    httpd, token = _bind(study, port, home)
     return study, httpd, token
 
 
-def _bind(study, port):
+def _bind(study, port, home=None):
     token = secrets.token_urlsafe(24)
     httpd = ThreadingHTTPServer(("127.0.0.1", port), None)
-    httpd.RequestHandlerClass = make_handler(study, token, httpd.server_address[1])
+    httpd.RequestHandlerClass = make_handler(study, token, httpd.server_address[1], home)
     return httpd, token
 
 

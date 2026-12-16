@@ -100,3 +100,17 @@ def fetch(base_url=None, dest=None, kinds=None, log=print):
             if os.path.exists(tmp):
                 os.remove(tmp)
     return got
+
+
+def ensure(log=print):
+    """Fetch the listed files that are missing or changed, so a first run with the networks needs no separate step.
+    A failed download becomes a ValueError with a plain reason. Returns the files fetched now."""
+    missing = [e for e, _, ok in status() if not ok]
+    if not missing:
+        return []
+    log("Downloading the trained networks (%d MB). This happens once." % round(sum(e["bytes"] or 0 for e in missing) / 1e6))
+    try:
+        return fetch(log=lambda *_: None)
+    except OSError as e:  # urllib's URLError and HTTPError are OSErrors
+        raise ValueError("Cannot download the trained networks (%s). Connect to the internet and start again, or type "
+                         "diestudy weights fetch." % (getattr(e, "reason", None) or e))

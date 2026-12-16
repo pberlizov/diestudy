@@ -36,3 +36,7 @@ def test_coarse_scores_find_a_turned_rescaled_copy(tmp_path):
                                                                             full_below=1)} for q in copies)
     assert hits >= 4, hits
     assert candidates.coarse_query(copies[0], orig, str(tmp_path / "cache"), k=2) == sorted(orig)  # all, up to 250
+
+
+def test_all_pairs_never_pairs_an_image_with_itself():
+    assert candidates.all_pairs(["b", "a", "b", "c"]) == [("a", "b"), ("a", "c"), ("b", "c")]

@@ -53,8 +53,14 @@ def tie_key(p, rule):
     return p["cos"] if rule == "xhstop_maxrank" else None
 
 
-def scores(p, pairs):
-    """(R, T, rule) for a planned set, from the scored pairs table (key_a, key_b, p and, with picks, hmax)."""
+SMALL_RULES = ("top3", "top3_diffused")  # a small set's rules: top3 the default, top3_diffused opt-in (ranking.py)
+
+
+def scores(p, pairs, small_rule="top3"):
+    """(R, T, rule) for a planned set, from the scored pairs table (key_a, key_b, p and, with picks, hmax).
+    small_rule: the rule of a set of 250 sides or fewer, top3 or top3_diffused (diestudy.ranking)."""
+    if small_rule not in SMALL_RULES:
+        raise ValueError("small_rule is one of %s" % ", ".join(SMALL_RULES))
     keys, L = p["keys"], p["listed"]
     n = len(keys)
     pos = {k: i for i, k in enumerate(keys)}
@@ -67,8 +73,8 @@ def scores(p, pairs):
     if n <= ranking.SMALL_SET or p["C"] is None:
         D = _matrix(n, a[listed], b[listed], pv)  # float64, as in the measurements
         np.fill_diagonal(D, 0.0)
-        R, T = ranking.small_set_scores(D, L)
-        return R, T, "top3"
+        R, T = ranking.small_set_scores(D, L, diffused=small_rule == "top3_diffused")
+        return R, T, small_rule
     D = _matrix(n, a[listed], b[listed], pv, dtype=np.float32)  # float32, as the large-set replays held them
     np.fill_diagonal(D, 0.0)
     if p["E"] is None:
@@ -92,6 +98,48 @@ def save(out, typ, side, keys, R, T, rule, tie=None):
                         rule=np.array(rule), type=np.array(str(typ)), side=np.array(str(side)), **extra)
 
 
+def link_sides(obv, rev, coin_of):
+    """Wire a coinage's two sessions for the joint two-sided placement (ranking.simulate_joint): each side's die-pair
+    prior reads the dies the reviewer gave the other side of the same coins, the obverse's from the reverse as well
+    as the reverse's from the obverse. coin_of: {key: coin} for both sides' keys. The side of a coin placed first has
+    no prior (its other side has no die yet); the side placed second has it."""
+    def dies_from(src, dst):
+        key_of = {coin_of[k]: k for k in dst.keys if k in coin_of}
+        return lambda: {key_of[coin_of[k]]: d for k, d in src.log if coin_of.get(k) in key_of}
+    obv.other, rev.other = dies_from(rev, obv), dies_from(obv, rev)
+    obv._rebuild()
+    rev._rebuild()
+
+
+def next_side(obv, rev, coin_of):
+    """Which of a coinage's two sessions places next under the joint two-sided placement: for a coin whose sides both
+    wait, the side whose top die has the higher rank score (Session.lead; no die yet counts highest; ties: the
+    obverse); otherwise the side whose current coin comes first in coin order. Returns "obv", "rev" or None when both
+    sides are placed."""
+    ko, kr = obv.current(), rev.current()
+    if ko is None or kr is None:
+        return None if ko is None and kr is None else ("rev" if ko is None else "obv")
+    co, cr = coin_of[ko], coin_of[kr]
+    if co == cr:
+        return "obv" if obv.lead() >= rev.lead() else "rev"
+    return "obv" if co < cr else "rev"
+
+
+def set_small_rule(out, rule):
+    """Switch a scored run's small sets (rules top3 and top3_diffused) to rule, in place: top3_diffused's rank matrix
+    is diffuse(top3) of the saved stop matrix, which is top3 under both rules, so no pair is scored again. Large sets
+    are left as they are. A placement review already under way keeps its log; only the ranking of the coins still to
+    place changes. Returns the (type, side) groups switched."""
+    if rule not in SMALL_RULES:
+        raise ValueError("rule is one of %s" % ", ".join(SMALL_RULES))
+    done = []
+    for (typ, side), (keys, _, T, old, tie) in load(out).items():
+        if old in SMALL_RULES and old != rule:
+            save(out, typ, side, keys, ranking.diffuse(T) if rule == "top3_diffused" else T, T, rule, tie)
+            done.append((typ, side))
+    return done
+
+
 def load(out):
     """{(type, side): (keys, R, T, rule, tie)} of a run; tie is None where dies tied on rank score keep age order."""
     folder = os.path.join(out, "placement")
@@ -113,14 +161,26 @@ class Session:
     before it proposes a new die. place(die) records the answer (None: a new die); undo() takes the last one back.
     log holds (key, die) in order; replaying it restores a session. tie: diestudy.ranking.Placer's. other (optional,
     for a reverse set): a function giving {key: the die of the coin's obverse as the reviewer placed it}, asked again
-    before each ranking, for the die-pair prior."""
+    before each ranking, for the die-pair prior. rule: the scores' rule (placement.load's), which sets how a die's
+    rank score is formed (ranking.die_score: the mean over its members under top3_diffused); setting it later
+    re-ranks."""
 
-    def __init__(self, keys, R, T, order, cut=ranking.CUT, tie=None, other=None):
+    def __init__(self, keys, R, T, order, cut=ranking.CUT, tie=None, other=None, rule=None):
         self.keys, self.R, self.T, self.cut, self.tie, self.other = list(keys), R, T, cut, tie, other
         self.pos = {k: i for i, k in enumerate(self.keys)}
         self.base = [k for k in order if k in self.pos]  # every coin of the set, in review order
         self.order = list(self.base)  # the coins placed, in the order placed, then those still to place
         self.log = []
+        self._rule = rule
+        self._rebuild()
+
+    @property
+    def rule(self):
+        return self._rule
+
+    @rule.setter
+    def rule(self, value):
+        self._rule = value
         self._rebuild()
 
     def _pair_now(self):
@@ -131,7 +191,8 @@ class Session:
 
     def _rebuild(self):
         self.pair = self._pair_now()
-        self.placer = ranking.Placer(self.R, self.T, self.cut, self.tie, pair=self.pair)
+        self.placer = ranking.Placer(self.R, self.T, self.cut, self.tie, pair=self.pair,
+                                     score=ranking.die_score(self._rule))
         self.n_dies = 0
         for k, d in self.log:
             self.placer.place(self.pos[k], d)
@@ -177,6 +238,17 @@ class Session:
         self.log.pop()
         self._rebuild()
         return True
+
+    def lead(self):
+        """The current coin's top die's rank score without the die-pair prior (inf before any die): how sure the
+        ranking is of this side, for next_side()."""
+        k = self.current()
+        if k is None:
+            return None
+        if self.other is not None and self._pair_now() != self.pair:
+            self._rebuild()
+        c = self.placer.candidates(self.pos[k], prior=False)
+        return c[0][1] if c else float("inf")
 
     def drop(self, key):
         """Leave a coin not yet placed out of the order (marked unreadable)."""

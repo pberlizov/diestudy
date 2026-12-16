@@ -1,0 +1,172 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>diestudy</title>
+<style>
+__FONTS__
+__CSS__
+body{min-height:100vh}
+.bar{display:flex;align-items:center;gap:18px;padding:0 28px;height:56px;
+background:var(--paper);border-bottom:1px solid var(--ink)}
+.brand{font-weight:600;font-size:16px;letter-spacing:-.01em}
+.ver{color:var(--mute);font-size:13px}
+main{max-width:1080px;margin:0 auto;padding:32px 28px 80px}
+.lead{font-size:17px;color:var(--mute);margin:8px 0 0}
+.step{display:grid;grid-template-columns:44px 1fr;gap:0 8px;padding:26px 0;border-bottom:1px solid var(--rule)}
+.step>.n{font-size:28px;font-weight:600;line-height:1;color:var(--mute);font-variant-numeric:tabular-nums}
+.step.on>.n{color:var(--ink)}
+.step h3{margin:2px 0 12px;font-size:17px}
+.places{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.places button{padding:4px 10px;font-size:13px}
+.path{font-family:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;font-size:13px;overflow-wrap:anywhere;
+margin:6px 0 10px}
+.list{max-height:330px;overflow:auto;border-top:1px solid var(--ink);border-bottom:1px solid var(--rule)}
+.list button{display:flex;width:100%;justify-content:space-between;border:0;border-bottom:1px solid var(--rule);
+padding:8px 10px;text-align:left}
+.list button span:last-child{color:var(--mute);font-variant-numeric:tabular-nums}
+.list button:hover span:last-child{color:inherit}
+.list .none{padding:10px;color:var(--mute)}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
+.choice{display:block;padding:10px 12px;border:1px solid var(--rule);margin-bottom:8px;cursor:pointer;max-width:640px}
+.choice:has(input:checked){border-color:var(--ink)}
+.choice input{accent-color:var(--ink);margin-right:8px}
+.choice small{display:block;color:var(--mute);margin:2px 0 0 24px}
+.check{display:flex;gap:8px;align-items:flex-start;margin:8px 0;max-width:640px}
+.check input{accent-color:var(--ink);margin-top:5px}
+.check small{display:block;color:var(--mute)}
+.problems{font-size:13px;margin-top:10px}
+.problems td{text-align:left;overflow-wrap:anywhere}
+button.go{padding:11px 22px;font-size:15px;background:var(--ink);color:var(--paper)}
+button.go:hover{opacity:.88}
+button:disabled,button:disabled:hover{opacity:.45;cursor:default;background:transparent;color:var(--mute)}
+button.go:disabled{background:var(--ink);color:var(--paper)}
+.log{font-family:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;white-space:pre-wrap;
+background:var(--panel);border:1px solid var(--rule);padding:12px 14px;max-height:280px;overflow:auto;margin-top:12px}
+.warn{color:var(--diff)}
+.note{color:var(--mute);font-size:13px;margin-top:8px}
+td .act{display:flex;gap:6px;justify-content:flex-end}
+td button{padding:3px 10px;font-size:13px}
+[hidden]{display:none!important}
+</style></head><body>
+<header class="bar"><div class="brand">diestudy</div><div class="ver">version __VERSION__</div></header>
+<main>
+<h1>Die study</h1>
+<p class="lead">Choose a folder of coin photographs. The tool finds the coins struck from the same die, and you check its
+doubtful links in the review.</p>
+
+<section class="step on" id="s1"><div class="n">1</div><div>
+ <h3>Folder of photographs</h3>
+ <div class="places" id="places"></div>
+ <div class="path" id="path"></div>
+ <div class="list" id="list"><div class="none">Loading.</div></div>
+ <div class="row"><button id="up">Up one folder</button><button class="go" id="use" disabled>Use this folder</button>
+  <span class="mute" id="here"></span></div>
+ <p class="note">Put each coin type in its own subfolder. End each file name with the side, as in
+  <code>lot_12_obv.jpg</code> and <code>lot_12_rev.jpg</code>. A photograph of both sides side by side needs no ending.</p>
+ <div class="row"><button id="ex">Try made-up coins</button><span class="mute" id="exnote">to see a whole study before
+  using your own photographs</span></div>
+</div></section>
+
+<section class="step" id="s2"><div class="n">2</div><div>
+ <h3>The images</h3>
+ <label class="choice"><input type="radio" name="kind" value="photo" checked>Photographs of coins
+  <small>museum, sale catalogue or your own photographs</small></label>
+ <label class="choice"><input type="radio" name="kind" value="print">Catalogue plates or photocopies
+  <small>printed images, whose printing dots the tool smooths away</small></label>
+ <label class="check"><input type="checkbox" id="greek"><span>Greek coins<small>the link model fitted on Greek silver of
+  Corpus Nummorum, with the trained networks, for a longer run</small></span></label>
+ <label class="check"><input type="checkbox" id="net"><span>Trained networks<small>more die links on worn coins and
+  photocopies, for a longer run</small></span></label>
+ <label class="check"><input type="checkbox" id="revfirst"><span>Reverse on the left<small>for photographs that show both
+  sides with the reverse first</small></span></label>
+</div></section>
+
+<section class="step" id="s3"><div class="n">3</div><div>
+ <h3>Check and run</h3>
+ <div id="pv"><p class="mute">Choose a folder first.</p></div>
+ <div class="row"><button class="go" id="run" disabled>Run the study</button></div>
+ <div id="prog" hidden><p id="pstate"></p><div class="log" id="log"></div>
+  <p class="note">You can close this page and the window it runs in. The next run picks up where this one stopped.</p></div>
+</div></section>
+
+<section id="earlier" hidden><h2>Earlier studies</h2><table id="st"></table></section>
+</main>
+<script nonce="__NONCE__">
+const TOKEN = "__TOKEN__";
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+const fmt = n => Number(n).toLocaleString("en");
+const plural = (n, w) => `${fmt(n)} ${w}${n === 1 ? "" : "s"}`;
+async function get(path){ const r = await fetch(path, {headers: {"X-Token": TOKEN}}); const j = await r.json();
+  if (!r.ok) throw new Error(j.error || "failed"); return j; }
+async function post(path, body){ const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json",
+  "X-Token": TOKEN}, body: JSON.stringify(body)}); const j = await r.json(); if (!r.ok) throw new Error(j.error || "failed"); return j; }
+let here = null, chosen = null, poll = null, watching = false;
+async function browse(p){
+  let f; try { f = await get("/api/folders" + (p ? "?path=" + encodeURIComponent(p) : "")); } catch (e) { return; }
+  here = f;
+  $("places").innerHTML = f.places.map((x, i) => `<button data-i="${i}">${esc(x.name)}</button>`).join("");
+  $("places").querySelectorAll("button").forEach(b => b.onclick = () => browse(f.places[+b.dataset.i].path));
+  $("path").textContent = f.path; $("up").disabled = !f.parent;
+  $("list").innerHTML = f.folders.length ? f.folders.map((x, i) => `<button data-i="${i}"><span>${esc(x.name)}</span>
+    <span>${x.images ? plural(x.images, "image") + (x.more ? " or more" : "") : ""}</span></button>`).join("")
+    : `<div class="none">No folders inside.</div>`;
+  $("list").querySelectorAll("button").forEach(b => b.onclick = () => browse(f.folders[+b.dataset.i].path));
+  $("list").scrollTop = 0;
+  $("use").disabled = !f.images;
+  $("here").textContent = f.images ? `${plural(f.images, "image")}${f.more ? " or more" : ""} in ${f.name} and its subfolders`
+    : "No images in this folder or the folders inside it."; }
+$("up").onclick = () => here && here.parent && browse(here.parent);
+$("use").onclick = () => { if (here) { chosen = here.path; check(); } };
+$("ex").onclick = async () => { $("ex").disabled = true; $("exnote").textContent = "Making the coins, a few seconds.";
+  try { const r = await post("/api/example", {}); await browse(r.path); chosen = r.path; check();
+    $("exnote").textContent = `These made-up coins have ${Object.entries(r.dies).map(([t, n]) => `${plural(n, "die")} in ${t}`).join(" and ")}. Run the study and answer its questions, then compare the dies in the report with these numbers. The answer key is ${r.path} key.csv.`; }
+  catch (e) { $("exnote").textContent = e.message; } finally { $("ex").disabled = false; } };
+document.querySelectorAll("input[name=kind], #revfirst").forEach(i => i.onchange = () => chosen && check());
+$("greek").onchange = () => { if ($("greek").checked) $("net").checked = true; };
+$("net").onchange = () => { if (!$("net").checked) $("greek").checked = false; };
+const opts = () => ({path: chosen, prints: document.querySelector("input[name=kind]:checked").value === "print",
+  reverse_first: $("revfirst").checked, net: $("net").checked, model: $("greek").checked ? "greek" : null});
+async function check(){
+  $("s2").classList.add("on"); $("s3").classList.add("on");
+  $("pv").innerHTML = `<p class="mute">Reading ${esc(chosen)}.</p>`; $("run").disabled = true;
+  const o = opts(); let p;
+  try { p = await get(`/api/preview?path=${encodeURIComponent(o.path)}&prints=${o.prints ? 1 : 0}&reverse_first=${o.reverse_first ? 1 : 0}`); }
+  catch (e) { $("pv").innerHTML = `<p class="warn">${esc(e.message)}</p>`; return; }
+  if (p.folder !== chosen) return;
+  const tbl = p.types.length ? `<table><tr><th>Type</th><th>Coins</th><th>Obverses</th><th>Reverses</th></tr>${p.types.map(t =>
+    `<tr><td>${esc(t.type === "all" ? p.name : t.type)}</td><td>${fmt(t.coins)}</td><td>${fmt(t.obv)}</td><td>${fmt(t.rev)}</td></tr>`).join("")}</table>` : "";
+  const probs = p.n_problems ? `<p class="warn">${plural(p.n_problems, "file")} will be left out:</p><table class="problems">${p.problems.map(x =>
+    `<tr><td class="mono">${esc(x[0])}</td><td>${esc(x[1])}</td></tr>`).join("")}</table>${p.n_problems > p.problems.length ? `<p class="note">and ${fmt(p.n_problems - p.problems.length)} more.</p>` : ""}` : "";
+  $("pv").innerHTML = `<div class="stats" style="margin-top:0"><div class="stat"><b>${fmt(p.coins)}</b><span>coins</span></div>
+    <div class="stat"><b>${fmt(p.images)}</b><span>coin sides</span></div><div class="stat"><b>${fmt(p.types.length)}</b><span>${p.types.length === 1 ? "type" : "types"}</span></div>
+    <div class="stat"><b>${fmt(p.comparisons)}</b><span>comparisons</span></div></div>
+    ${p.split ? `<p class="note">${plural(p.split, "photograph")} of both sides will be cut in two.</p>` : ""}
+    ${tbl}${probs}
+    <p class="note">Results go to <span class="mono">${esc(p.out)}</span>.${p.earlier !== null ? ` That folder holds an earlier run of this study${p.earlier ? `, and your ${plural(p.earlier, "answer")} in its review will be used` : ""}; its comparisons are reused.` : ""}</p>`;
+  $("run").disabled = !p.images; }
+$("run").onclick = async () => { if (!chosen) return; $("run").disabled = true;
+  try { show(await post("/api/run", opts())); } catch (e) { $("pv").insertAdjacentHTML("beforeend", `<p class="warn">${esc(e.message)}</p>`); } };
+function show(s){
+  if (s.state === "idle") return;
+  $("prog").hidden = false; $("log").textContent = s.lines.join("\n"); $("log").scrollTop = 1e9;
+  if (s.state === "running") { $("pstate").textContent = `Running the study of ${s.folder}.`; $("run").disabled = true;
+    watching = true; if (!poll) poll = setInterval(() => get("/api/run").then(show).catch(() => {}), 1500); return; }
+  if (poll) { clearInterval(poll); poll = null; }
+  $("run").disabled = !chosen;
+  if (s.state === "failed") { $("pstate").innerHTML = `<span class="warn">The study stopped: ${esc(s.error)}</span>`; return; }
+  $("pstate").innerHTML = `The study of ${esc(s.folder)} is ready. <button class="go" id="rv">Open the review</button>`;
+  $("rv").onclick = () => review(s.out); loadStudies();
+  if (watching) { watching = false; review(s.out); } }  // straight to the review when the run finishes on this page
+async function review(out){ try { const r = await post("/api/review", {out}); location.href = r.url; } catch (e) { alert(e.message); } }
+async function loadStudies(){
+  const r = await get("/api/studies"); $("earlier").hidden = !r.studies.length;
+  $("st").innerHTML = `<tr><th>Study</th><th>Folder</th><th>Coin sides</th><th>Answers</th><th>Last run</th><th></th></tr>` +
+    r.studies.map((s, i) => `<tr><td>${esc(s.study)}</td><td class="mono" style="text-align:left;overflow-wrap:anywhere">${esc(s.out)}</td>
+    <td>${s.images === null || s.images === undefined ? "" : fmt(s.images)}</td><td>${fmt(s.answers)}</td><td>${esc(s.time)}</td>
+    <td><div class="act"><button class="go" data-r="${i}">Review</button><button data-f="${i}">Folder</button></div></td></tr>`).join("");
+  $("st").querySelectorAll("[data-r]").forEach(b => b.onclick = () => review(r.studies[+b.dataset.r].out));
+  $("st").querySelectorAll("[data-f]").forEach(b => b.onclick = () => post("/api/open", {out: r.studies[+b.dataset.f].out}).catch(() => {})); }
+const given = new URLSearchParams(location.search).get("folder");  // diestudy start FOLDER
+if (given) browse(given).then(() => { if (here && here.path === given && here.images) { chosen = given; check(); } });
+else browse(null);
+loadStudies(); get("/api/run").then(show).catch(() => {});
+</script></body></html>

@@ -1,9 +1,34 @@
 # Changelog
 
-## 0.4.1 (unreleased)
+## 0.4.1 (2026-12-16)
 
-A full review of the code after the 0.4.0 release found and fixed the faults below.
+With 0.4.1 a whole study runs in the browser, and the practitioner types no command after the one-line install.
 
+* `diestudy` alone opens a start page. It lists folders with their images, shows what a folder holds and which files
+  it will leave out before anything runs, runs the study with its progress, opens the review, and lists earlier
+  studies to open again.
+* One line installs diestudy with its networks and puts a Die study icon on the desktop (install.sh for Mac and
+  Linux, install.ps1 for Windows).
+* The review opens the report, the plates, the workbook and the study folder. Update the report runs the study again
+  with the answers given until then, and typing `diestudy study FOLDER` a second time also uses them.
+* The trained networks download by themselves the first time a study uses them.
+* A study is named after its folder unless `--study` names it.
+* Each question in the review says in a sentence what it asks and why, and whether a red box marks the greatest
+  difference between the two coins.
+* Try made-up coins on the start page makes a small study of two types with an answer key, to see the whole path
+  before using one's own photographs.
+* `--ranking top3_diffused` ranks the dies of sets of 250 sides or fewer through chains of links and places the two
+  sides of each coin in turn in the Place tab. The default ranking is unchanged.
+
+A test on Byzantine coin catalogues found the first two faults below, the work on the start page the next two, and a full review of
+the code after the 0.4.0 release the rest.
+
+* `--prints` was ignored when the study was given a manifest CSV. Plates and photocopies listed in a manifest were
+  then prepared as photographs. It now applies to every row without a profile, and `diestudy run` takes it too.
+* Two coins whose photographs are the same file stopped the study at the clustering. The photograph is now compared
+  once, and the summary names the coins.
+* A rerun started in another folder could not find images named by relative paths. The manifest now holds full paths.
+* `--jobs` counted every core of the machine, not the cores the process may use.
 * The Place tab lost coins in two cases. A coin marked unreadable and restored with Undo left the review, and a placed
   coin marked unreadable later cut short the placement restored when the review was opened again.
 * A study stopped with an error before writing any result when a type or side had a single coin.

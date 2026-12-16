@@ -52,11 +52,13 @@ def split_pair(gray, min_ratio=1.6):
     return (a, b) if horizontal else (a.T, b.T)
 
 
-def scan(folder, out_dir, reverse_first=False, profile="photo"):
+def scan(folder, out_dir, reverse_first=False, profile="photo", write=True):
     """Manifest rows for every image under folder; two-sided photographs are split into out_dir/split.
+    write=False (the start page's check of a folder) writes nothing and names the halves it would write.
     Returns (manifest, problems)."""
     rows, problems = [], []
-    split_dir = os.path.join(out_dir, "split")
+    folder = os.path.abspath(folder)  # full paths in the manifest, so a rerun from another folder finds the images
+    split_dir = os.path.abspath(os.path.join(out_dir or folder, "split"))
     for root, dirs, files in os.walk(folder):
         dirs[:] = sorted(d for d in dirs if not d.startswith("."))
         rel = os.path.relpath(root, folder)
@@ -81,11 +83,13 @@ def scan(folder, out_dir, reverse_first=False, profile="photo"):
             if halves is None:
                 problems.append((path, "no side in the name (end it with _obv or _rev) and not a two-coin photograph"))
                 continue
-            os.makedirs(split_dir, exist_ok=True)
+            if write:
+                os.makedirs(split_dir, exist_ok=True)
             first, second = ("rev", "obv") if reverse_first else ("obv", "rev")
             for half, sd in zip(halves, (first, second)):
                 p = os.path.join(split_dir, "%s_%s.png" % (re.sub(r"[^\w.-]+", "_", typ + "_" + stem), sd))
-                prep.save_image(p, half)
+                if write:
+                    prep.save_image(p, half)
                 rows.append({"image": p, "coin": stem, "side": sd, "type": typ, "source_image": path})
     m = pd.DataFrame(rows, columns=["image", "coin", "side", "type", "source_image"])
     if len(m):

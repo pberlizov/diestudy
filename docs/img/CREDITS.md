@@ -2,7 +2,8 @@
 
 The screenshots show a study of 139 distaters of Maroneia published by Corpus Nummorum
 ([corpus-nummorum.eu](https://www.corpus-nummorum.eu)) at the Berlin-Brandenburg Academy of Sciences and Humanities
-(BBAW). Each photograph remains the property of its photographer and of the coin's collection.
+(BBAW). Each photograph remains the property of its photographer and of the coin's collection. The start page
+(start.png) holds no photograph. Its coins are drawn by diestudy.
 
 | Photographer | Coins |
 |---|---|

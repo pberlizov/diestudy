@@ -154,7 +154,8 @@ def conflicts(labels, pairs, probs, hi=0.9, lo=0.1):
     """Triangles that break transitivity: a~b and b~c strongly but a vs c strongly apart. For review."""
     p = {}
     for (a, b), v in zip(pairs, probs):
-        p[frozenset((a, b))] = v
+        if a != b:  # a pairs.csv from an older run can hold an image paired with itself
+            p[frozenset((a, b))] = v
     strong = defaultdict(set)
     for e, v in p.items():
         if v >= hi:

@@ -286,6 +286,36 @@ def test_place_keeps_every_coin_through_unreadable_marks_undo_and_reopening(tmp_
     assert placed[1] in st2.unreadable
 
 
+def test_review_server_places_both_sides_in_turn_under_top3_diffused(tmp_path):
+    """With both sides of a type under top3_diffused the review server links the two sessions: each side's prior reads
+    the other's dies, and the Place view's next group is the side placed next (placement.next_side). Control: under
+    top3 the obverse has no prior and the next group is the one asked for."""
+    n = 6
+    ko, kr, dies = _two_sided_run(tmp_path, n)
+    plain = serve.Study(str(tmp_path), str(tmp_path / "cache"))
+    assert plain.joint == set() and plain.sessions[("T", "obv")].other is None
+    assert [(p["joint"], p["next"]) for p in (plain.place_state(0), plain.place_state(1))] == [(False, 0), (False, 1)]
+    assert placement.set_small_rule(str(tmp_path), "top3_diffused") == [("T", "obv"), ("T", "rev")]
+    st = serve.Study(str(tmp_path), str(tmp_path / "cache"))
+    obv, rev = st.sessions[("T", "obv")], st.sessions[("T", "rev")]
+    assert st.joint == {"T"} and obv.other is not None and rev.other is not None
+    gi = {g: i for i, g in enumerate(st.place_groups())}
+    first = st.place_state(0)["next"]
+    assert first in (0, 1) and st.place_state(1)["next"] == first  # the same answer from either side
+    assert first == gi[("T", placement.next_side(obv, rev, st.coin))]
+    st.place(first, None, [])  # the first coin's surer side starts die 0; its other side is now the one waiting
+    other = gi[("T", "rev")] if first == gi[("T", "obv")] else gi[("T", "obv")]
+    assert st.place_state(0)["next"] == st.place_state(1)["next"] == other
+    placed = obv if first == gi[("T", "obv")] else rev
+    waiting = rev if placed is obv else obv
+    waiting.candidates()
+    k = placed.log[0][0]
+    assert waiting.pair[waiting.pos[(kr if placed is obv else ko)[(ko if placed is obv else kr).index(k)]]] == 0
+    st.undo()
+    waiting.candidates()
+    assert waiting.pair == [None] * n
+
+
 def test_review_server_gives_the_reverse_ranking_the_placed_obverse_dies(tmp_path):
     """In the review server the reverse set of a type learns each coin's obverse die as the reviewer places it in the
     obverse set, and loses it again on undo."""

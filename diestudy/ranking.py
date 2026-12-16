@@ -29,6 +29,15 @@ When the reviewer places a coin's obverse before its reverse, the reverse dies a
 come first in the reverse's ranking, each part in rank order (the die-pair prior: 12.7 % fewer decisions on the
 archive's whole coinages. On Corpus Nummorum silver it needed 0.8454 times the decisions without it, short of the
 target of 0.7929 set before that test).
+
+Rule top3_diffused (small sets, opt-in until its fresh test reads): the rank score is top3 diffused over the set
+(diffuse: each side keeps its 5 strongest top3 links, and a coin also scores high against coins it reaches through
+chains of strong links), a die's rank score is the mean over its members, and the stop score stays top3. With both
+sides of a coin in the run, the side whose top die scores higher is placed first and the other side takes the
+die-pair prior from it (simulate_joint). On 44 small sets of five collections never used in training (Juillac,
+Alexander museum and plates, Nero, the Ashmolean): 5,913 decisions against plain image matching's 6,998 (0.845 x) and
+top3's 7,295 (1.042 x); one side at a time, without the joint order, 6,773. Those sets had been used before the rule
+was chosen. The rule stays opt-in until it is measured on fresh sets.
 """
 from collections import defaultdict
 
@@ -37,6 +46,14 @@ import numpy as np
 CUT = 0.5
 SMALL_SET = 250  # largest set (sides of one type and side) whose every pair pass 1 scores
 SOFT = 1.0  # weight of the mean embedding cosine in a large set's rank score
+DIFFUSE_K = 5  # strongest links each side keeps in diffuse()
+DIFFUSE_ALPHA = 0.8  # weight of the paths through other coins in diffuse()
+SCORE = {"top3_diffused": "mean"}  # a die's rank score under each rule: the mean over its members (others: the best)
+
+
+def die_score(rule):
+    """Placer's score for a rule: "mean" under top3_diffused, "max" (the best member) under every other rule."""
+    return SCORE.get(rule, "max")
 
 
 def maxmin(D, chunk=8):
@@ -134,15 +151,38 @@ def top3(M):
     return (M + t3) / 2
 
 
-def small_set_scores(D, listed):
+def small_set_scores(D, listed, diffused=False):
     """Rank and stop matrices of a set where pass 1 scored every pair (250 sides or fewer): both top3 of D on the
-    scored pairs, 0 on any pair pass 1 did not score. Returns (R, T)."""
+    scored pairs, 0 on any pair pass 1 did not score. With diffused (rule top3_diffused) the rank matrix is
+    diffuse(top3) and the stop matrix stays top3. Returns (R, T)."""
     listed = listed | listed.T
     M = np.where(listed, np.maximum(D, D.T), 0.0).astype(np.float64)
     np.fill_diagonal(M, 0.0)
     R = np.where(listed, top3(M), 0.0)
     np.fill_diagonal(R, 0.0)
-    return R, R
+    return (diffuse(R), R) if diffused else (R, R)
+
+
+def diffuse(M, k=DIFFUSE_K, alpha=DIFFUSE_ALPHA):
+    """Manifold ranking (Zhou et al. 2004) on one side's score matrix M (symmetric, zero diagonal): each side keeps
+    its k strongest links (the union made symmetric), the graph is normalised to S = D^-1/2 W D^-1/2 with D its
+    degrees, and the scores are (I - alpha S)^-1 with the diagonal set to 0. A coin then also scores high against
+    the coins it reaches through chains of strong links."""
+    n = M.shape[0]
+    W = np.clip(np.nan_to_num(np.asarray(M, np.float64), nan=0.0), 0.0, None)
+    np.fill_diagonal(W, 0.0)
+    if k < n - 1:
+        idx = np.argpartition(-W, k, axis=1)[:, :k]
+        K = np.zeros_like(W)
+        r = np.arange(n)[:, None]
+        K[r, idx] = W[r, idx]
+        W = np.maximum(K, K.T)
+    d = W.sum(axis=1)
+    d[d <= 0] = 1.0
+    S = W / np.sqrt(d)[:, None] / np.sqrt(d)[None, :]
+    F = np.linalg.inv(np.eye(n) - alpha * S)
+    np.fill_diagonal(F, 0.0)
+    return F
 
 
 class Placer:
@@ -154,24 +194,33 @@ class Placer:
     SOFT with a tie matrix and 0 without one.
     pair (optional, one entry per side): the die of the coin's other side as the reviewer placed it, or None. For a
     coin with an entry, the dies already placed with coins of that other-side die come first, each part in rank
-    order (the die-pair prior)."""
+    order (the die-pair prior).
+    score: "max", a die's rank score is its best member's (every rule but top3_diffused); "mean", the mean over its
+    members (rule top3_diffused; die_score() gives a rule's)."""
 
-    def __init__(self, R, T, cut=CUT, tie=None, soft=None, pair=None):
+    def __init__(self, R, T, cut=CUT, tie=None, soft=None, pair=None, score="max"):
         self.R, self.T, self.cut, self.tie = R, T, cut, tie
         self.soft = (SOFT if tie is not None else 0.0) if soft is None else float(soft)
         if self.soft and tie is None:
             raise ValueError("soft needs a tie matrix")
-        self.pair = pair
+        if score not in ("max", "mean"):
+            raise ValueError("score is max or mean")
+        if score == "mean" and self.soft:
+            raise ValueError("the mean die score was measured without the soft term")
+        self.pair, self.score = pair, score
         self.members, self.first, self.placed = defaultdict(list), {}, 0
         self.seen_with = defaultdict(set)  # other-side die -> this side's dies placed with it
 
-    def candidates(self, i):
+    def candidates(self, i, prior=True):
         """Dies ranked for coin i: list of (die, rank score, stop score, asked). 'asked' marks the dies the review
-        asks about before it proposes a new die: the first always, then while the stop score is at least the cut."""
+        asks about before it proposes a new die: the first always, then while the stop score is at least the cut.
+        prior=False ranks without the die-pair prior (the side of a coin placed first in simulate_joint)."""
         if not self.members:
             return []
         ks = list(self.members)
-        if self.soft:
+        if self.score == "mean":
+            r = np.array([self.R[i, self.members[k]].mean() for k in ks])
+        elif self.soft:
             row, Ri = self.tie[i], self.R[i]
             r = np.empty(len(ks))
             for j, k in enumerate(ks):
@@ -186,7 +235,7 @@ class Placer:
             for j, k in enumerate(ks):
                 key[j] = row[self.members[k]].mean()
         o = sorted(range(len(ks)), key=lambda x: (-r[x], -key[x], self.first[ks[x]]))
-        other = None if self.pair is None else self.pair[i]
+        other = None if self.pair is None or not prior else self.pair[i]
         if other is not None and self.seen_with.get(other):
             P = self.seen_with[other]
             o = [x for x in o if ks[x] in P] + [x for x in o if ks[x] not in P]
@@ -206,24 +255,69 @@ class Placer:
             self.seen_with[self.pair[i]].add(die)
 
 
-def simulate(order, dies, R, T, cut=CUT, tie=None, soft=None, pair=None):
+def _charge(out, cands, d, members):
+    """Add one coin's questions to out: the asked dies up to and including its own; a coin whose die was not asked
+    (a miss) costs the rank of its die in the full list."""
+    if cands:
+        asked = [c[0] for c in cands if c[3]]
+        if d in asked:
+            out["decisions"] += asked.index(d) + 1
+        else:
+            out["decisions"] += len(asked)
+            if d in members:
+                extra = [c[0] for c in cands].index(d) + 1 - len(asked)
+                out["decisions"] += extra
+                out["misses"] += 1
+                out["miss_cost"] += len(asked) + extra
+
+
+def simulate(order, dies, R, T, cut=CUT, tie=None, soft=None, pair=None, score="max"):
     """Questions a reviewer answers to place every coin, given the true dies: for each coin, the asked dies up to
     and including its own; a coin whose die was not asked (a miss) costs the rank of its die in the full list.
-    tie, soft and pair: Placer's. Returns {"decisions", "misses", "miss_cost"}."""
-    p = Placer(R, T, cut, tie, soft, pair)
+    tie, soft, pair and score: Placer's. Returns {"decisions", "misses", "miss_cost"}."""
+    p = Placer(R, T, cut, tie, soft, pair, score)
     out = {"decisions": 0, "misses": 0, "miss_cost": 0}
     for i, d in zip(order, dies):
-        cands = p.candidates(i)
-        if cands:
-            asked = [c[0] for c in cands if c[3]]
-            if d in asked:
-                out["decisions"] += asked.index(d) + 1
-            else:
-                out["decisions"] += len(asked)
-                if d in p.members:
-                    extra = [c[0] for c in cands].index(d) + 1 - len(asked)
-                    out["decisions"] += extra
-                    out["misses"] += 1
-                    out["miss_cost"] += len(asked) + extra
+        _charge(out, p.candidates(i), d, p.members)
         p.place(i, d)
     return out
+
+
+def simulate_joint(obv, rev, cut=CUT, score="max"):
+    """Questions to place a coinage's two sides coin by coin (the joint two-sided placement). obv and rev: dicts of
+    R and T (the side's matrices), coins (each side's coin) and dies (each side's true die), indexed alike. Coins come
+    in coin order. For a coin with both sides, the side whose top die has the higher rank score is placed first (no
+    die yet counts as highest; ties: the obverse), ranked without the die-pair prior; the other side is then ranked
+    with the prior from the first side's die. A side whose coin lacks the other side is placed alone, as the separate
+    placements place it. Returns ({"decisions", "misses", "miss_cost"} of the obverse, the same of the reverse)."""
+    S = []
+    for me, other in ((obv, rev), (rev, obv)):
+        die_of = dict(zip(other["coins"], other["dies"]))
+        pair = [die_of.get(c) for c in me["coins"]]
+        order = sorted(range(len(me["coins"])), key=lambda i: me["coins"][i])
+        S.append({"p": Placer(me["R"], me["T"], cut, pair=pair, score=score), "dies": me["dies"],
+                  "coins": me["coins"], "order": order, "at": 0,
+                  "out": {"decisions": 0, "misses": 0, "miss_cost": 0}})
+
+    def place(z, i, prior):
+        _charge(z["out"], z["p"].candidates(i, prior), z["dies"][i], z["p"].members)
+        z["p"].place(i, z["dies"][i])
+        z["at"] += 1
+
+    def lead(z, i):
+        c = z["p"].candidates(i, prior=False)
+        return c[0][1] if c else np.inf
+
+    a, b = S
+    while a["at"] < len(a["order"]) or b["at"] < len(b["order"]):
+        ia = a["order"][a["at"]] if a["at"] < len(a["order"]) else None
+        ib = b["order"][b["at"]] if b["at"] < len(b["order"]) else None
+        if ia is not None and ib is not None and a["coins"][ia] == b["coins"][ib]:
+            first, second = ((a, ia), (b, ib)) if lead(a, ia) >= lead(b, ib) else ((b, ib), (a, ia))
+            place(*first, False)
+            place(*second, True)
+        elif ib is None or (ia is not None and a["coins"][ia] < b["coins"][ib]):
+            place(a, ia, False)
+        else:
+            place(b, ib, True)  # as the separate placement places a reverse (no prior without its obverse's die)
+    return a["out"], b["out"]

@@ -1,7 +1,7 @@
 # Guide
 
-This guide takes a folder of coin photographs to a finished die study in four steps. The [README](../README.md) shows
-how to install diestudy before the first step.
+This guide takes a folder of coin photographs to a finished die study in four steps, all in the browser. The
+[README](../README.md) shows how to install diestudy with one line before the first step.
 
 ## Photographs
 
@@ -31,26 +31,44 @@ A photograph with both sides of a coin next to each other needs no ending, since
 way. The tool cuts it in two and takes the left coin as the obverse. Add `--reverse-first` when your source prints the
 reverse on the left.
 
-Scans of catalogue plates and photocopies need the option `--prints` on every command. With it the tool takes each
-image as the coin and smooths away the printing dots.
+The tool prepares scans of catalogue plates and photocopies in their own way. It takes each image as the coin and
+smooths away the printing dots. Choose Catalogue plates on the start page, or add `--prints` to a command.
 
 ## Study
 
-Open Terminal on a Mac or PowerShell on Windows, and type `diestudy study` with the name of your folder.
+Double-click Die study on your desktop, or type `diestudy` in Terminal on a Mac or PowerShell on Windows. The start
+page opens in your browser.
+
+1. Choose the folder. The page lists the folders inside the one shown, with the number of images in each. Click a
+   folder to open it, and press Use this folder when the photographs of the study are inside.
+2. Say whether the images are photographs of coins or catalogue plates and photocopies. Greek coins selects the link
+   model fitted on Greek silver of Corpus Nummorum, which needed 41 % fewer decisions than plain image matching on
+   mints outside its training. Trained networks find more die links on worn coins and photocopies. Both make the run
+   longer.
+3. Check what the tool found. The page lists the coins and types, the number of comparisons, and each file it will
+   leave out with the reason. Rename a file that is left out and choose the folder again. Then press Run the study.
+
+The page shows the progress of the run, and the review opens when the comparisons finish. The results go to a new
+folder beside yours, named `Maroneia_study` for a folder named `Maroneia`. Keep the window that the start page runs in
+open while you work, since closing it stops diestudy. A run that stops part way picks up where it stopped the next
+time.
+
+To see a whole study before using your own photographs, press Try made-up coins in step 1. The page makes two
+types of coins and chooses their folder. It also says how many dies each type has. Run the study and answer its
+questions in the review, then compare the dies in the report with those numbers. The answer key, each file with its
+true die, is the file `Made-up coins key.csv` beside the folder.
+
+![Start page with the made-up coins chosen and checked](img/start.png)
+
+In a terminal window, these commands run a study of photographs, of plates and of Greek coins.
 
 ```
 diestudy study Maroneia
+diestudy study Plates --prints
+diestudy study Maroneia --model greek
 ```
 
-The tool first lists the coins and sides it found, and any file it left out with the reason. It then prepares each
-image and compares every pair of coins of a type and side. The results go to a new folder named `Maroneia_study`,
-and the review opens in your browser when the comparisons finish.
-
-Add `--net` for the trained networks, which find more die links on worn coins and photocopies at the cost of a
-longer run. The networks need `diestudy weights fetch` once after the install.
-
-For Greek coins, `--model greek` selects the link model fitted on Greek silver of Corpus Nummorum. It turns on the
-networks by itself. On mints outside its training it needed 41 % fewer decisions than plain image matching.
+Add `--net` for the trained networks. They download by themselves the first time a study uses them.
 
 ## Review
 
@@ -87,10 +105,13 @@ decision, including pairs the tool did not ask for.
 The Place tab takes the coins one at a time and ranks the dies found so far for each coin. Answer same die or
 different down the list until the coin finds its die. When the page says the remaining dies are unlikely matches,
 start a new die. Place the obverses of a type before its reverses, and the reverse ranking shows first the dies
-already seen with each coin's obverse die. The figures in the README count the decisions this tab asks for.
+already seen with each coin's obverse die. With `--ranking top3_diffused` the tab places the two sides of each coin
+in turn, starting with the side it is surer of. Each side's ranking then shows first the dies seen with the other
+side. The figures in the README count the decisions this tab asks for with the default ranking.
 
-You can stop at any time and come back later with every answer kept. Close the browser tab and press Ctrl+C in the
-terminal window to stop, and type `diestudy review Maroneia_study` to open the review again.
+You can stop at any time and come back later with every answer kept. Close the browser tab and the terminal window to
+stop. To open the review again, double-click Die study and press Review beside the study under Earlier studies, or
+type `diestudy review Maroneia_study`.
 
 Several people can review the same study, each in their own copy of the study folder. This command combines their
 decisions and lists each pair they disagree on, which stays open for another look.
@@ -101,12 +122,13 @@ diestudy merge-decisions merged.json anna/decisions.json ben/decisions.json
 
 ## Results
 
-The report and the other files keep the dies of the first run until you run the study again with your decisions.
-The second run reuses the comparisons of the first and finishes in a fraction of the time.
+Buttons in the bar under the tabs of the review open the report, the plates, the Excel workbook and the study folder.
+The report and the other files keep the dies of the last run until you press Update the report, which runs the study
+again with your answers. The update reuses every comparison and finishes in a fraction of the time, and you can go on
+answering meanwhile. The bar says when answers are not yet in the report.
 
-```
-diestudy run Maroneia_study/manifest.csv Maroneia_study --decisions Maroneia_study/decisions.json
-```
+Typing `diestudy study Maroneia` again does the same. It uses the answers saved in `Maroneia_study` and adds any
+photographs put in the folder since the last run.
 
 Dies are numbered per type and side in the usual way of die studies. O1 is the obverse die with the most coins, and R1
 the reverse die with the most coins.
@@ -163,7 +185,9 @@ to 30,000 coins per die, and `--coins-per-die 5000,20000` sets another range.
 | problem | remedy |
 |---|---|
 | `diestudy: command not found` | close the terminal window and open a new one after the install |
+| the browser does not open | open the address that the terminal window shows, such as `http://127.0.0.1:8764/` |
+| the Mac asks whether Terminal may open files in Documents or Desktop | allow it, so the start page can list the folders there |
 | a file is left out | check that its name ends with a side, as in the table at the top of this guide |
-| the networks are missing | type `diestudy weights fetch`, then `diestudy weights` to check each file |
+| the networks cannot download | connect to the internet, or type `diestudy weights` to see which file is missing |
 | the computer is busy during a run | add `--jobs 2` to leave the other processor cores free |
 | a dark or blurred photograph | mark the coin unreadable in the review, and it leaves the counts |

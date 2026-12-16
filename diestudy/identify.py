@@ -65,9 +65,15 @@ def run(reference, queries, out, cache=None, jobs=1, net=False, xfeat=None, top=
     if lm_given is not None and lm_given.needs_net() and not net:
         raise ValueError("The link model %s uses the aligned-pair networks. Add --net." % link_model)
     if net:
-        from . import verify
-        if not verify.available() or not xfeat:
-            raise ValueError("The networks need torch, XFeat and their weights. Run diestudy weights fetch, then check %s." % verify.net_dir())
+        from . import verify, weights
+        if not deep.available() or not xfeat:
+            raise ValueError("The networks need torch and XFeat. Install diestudy with its deep extra, as the README "
+                             "shows, and leave out --no-xfeat.")
+        if not verify.available():
+            weights.ensure()  # the first run with the networks downloads them
+        if not verify.available():
+            raise ValueError("The networks' files are missing or changed. Type diestudy weights to see which, then "
+                             "diestudy weights fetch.")
     if xfeat:
         deep.prepare_all(ref.key.tolist() + qry.key.tolist(), cache, n_jobs=jobs)
     tasks, unmatched = [], []

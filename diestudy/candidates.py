@@ -16,7 +16,8 @@ from . import batch
 
 
 def all_pairs(keys):
-    keys = sorted(keys)
+    # two coins whose photographs are the same file share one key; an image is never paired with itself
+    keys = sorted(set(keys))
     return list(itertools.combinations(keys, 2))
 
 
@@ -116,7 +117,7 @@ def _top_k_pairs(keys, S, k):
 def coarse_shortlist(keys, cache_dir, k=40, n_jobs=1, full_below=250, with_scores=False):
     """Top k partners of each coin by coarse alignment score, kept if either side lists the other. with_scores: also
     return the sorted keys and the score matrix (None when every pair is listed)."""
-    keys = sorted(keys)
+    keys = sorted(set(keys))
     if len(keys) <= full_below:
         return (all_pairs(keys), keys, None) if with_scores else all_pairs(keys)
     keys, S = coarse_scores(keys, cache_dir, n_jobs)

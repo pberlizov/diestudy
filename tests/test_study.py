@@ -84,3 +84,20 @@ def test_interrupted_scoring_resumes_from_its_chunks(tmp_path):
     got = pd.read_csv(out / "pairs.csv").set_index(["key_a", "key_b"]).loc[ref.index]
     assert np.allclose(got.hp_ncc, ref.hp_ncc) and (got.hp_ncc < 9).all()
     assert not (out / "partial_scores").exists()
+
+
+def test_two_coins_with_one_photograph(tmp_path):
+    """A museum export can attach one photograph to two objects: identical files share one key. The study must finish
+    (0.4.0 paired the image with itself and stopped at the end), name the coins, and put them on one die."""
+    root, truth = _folder(tmp_path)
+    src = root / "Type0" / "T0_d1_c0_obv.jpg"
+    (root / "Type0" / "T0_d1_c9_obv.jpg").write_bytes(src.read_bytes())
+    out = tmp_path / "out"
+    cli.main(["study", str(root), str(out), "--no-review", "--no-xfeat", "--jobs", "2"])
+    pairs = pd.read_csv(out / "pairs.csv")
+    assert not (pairs.key_a == pairs.key_b).any()
+    run = json.load(open(out / "run.json"))
+    assert run["same_photograph"] == [["Type0/T0_d1_c0 obv", "Type0/T0_d1_c9 obv"]]
+    dies = pd.read_csv(out / "dies.csv").set_index("coin")
+    assert len(dies) == 25
+    assert dies.loc["Type0/T0_d1_c0", "die"] == dies.loc["Type0/T0_d1_c9", "die"]

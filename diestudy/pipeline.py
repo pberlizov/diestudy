@@ -105,19 +105,33 @@ def default_models(xfeat, net=False):
 
 def run(manifest, out, cache=None, jobs=1, link_model=None, dup_model=None, decisions=None, threshold=None,
         joint_model=None, linkage=None, coins_per_die=(10000, 30000), k_shape=1.0, review_n=300, draws=30,
-        study="die study", xfeat=None, uri_base=None, net=False):
+        study="die study", xfeat=None, uri_base=None, net=False, small_rule="top3"):
     """xfeat: None uses XFeat features when torch is installed; threshold and linkage: None takes the setting stored
     with the link model. net: also score pairs with the aligned-pair networks (diestudy.verify); every pair is then
     scored by the archive link model that reads them, and in types and sides above 250 coins the die embedding adds
-    each coin's 20 nearest unlisted coins for the measured review (diestudy.placement)."""
+    each coin's 20 nearest unlisted coins for the measured review (diestudy.placement). small_rule: the rule of the
+    Place tab's sets of 250 sides or fewer, top3 or top3_diffused (diestudy.ranking)."""
     os.makedirs(out, exist_ok=True)
     t0, timing = time.time(), {}
+    # what was asked, so the review page can run the study again with its decisions (rerun)
+    attrs = {} if isinstance(manifest, str) else dict(getattr(manifest, "attrs", {}))
+    options = {"manifest": os.path.abspath(manifest) if isinstance(manifest, str) else attrs.get("path"),
+               "cwd": attrs.get("cwd") or os.getcwd(),  # relative image paths in the manifest start here
+               "link_model": os.path.abspath(link_model) if link_model else None,
+               "dup_model": os.path.abspath(dup_model) if dup_model else None,
+               "joint_model": os.path.abspath(joint_model) if joint_model else None, "threshold": threshold,
+               "linkage": linkage, "coins_per_die": list(coins_per_die), "k_shape": k_shape, "review_n": review_n,
+               "draws": draws, "study": study, "xfeat": xfeat, "uri_base": uri_base, "net": bool(net),
+               "small_rule": small_rule}
     cache = cache or os.path.join(out, "cache")
     m = load_manifest(manifest) if isinstance(manifest, str) else manifest.copy()
     m["profile"] = m.profile.fillna("photo") if "profile" in m else "photo"
     keys, errors = batch.prepare_all(m.image.tolist(), cache, n_jobs=jobs, profiles=m.profile.tolist())
     m["key"] = [keys[str(p)] for p in m.image]
     m = m[~m.image.astype(str).isin(errors)]
+    # rows whose photographs are the same file (a museum export can attach one photograph to two objects) share one
+    # key: the image is compared once, never with itself, and those coins come out on the same die
+    same_photo = [sorted("%s %s" % (c, s) for c, s in zip(g.coin, g.side)) for _, g in m.groupby("key") if len(g) > 1]
     q = batch.quality_table({str(p): k for p, k in zip(m.image, m.key)}, cache)
     q.to_csv(os.path.join(out, "quality.csv"), index=False)
     from . import deep
@@ -130,10 +144,14 @@ def run(manifest, out, cache=None, jobs=1, link_model=None, dup_model=None, deci
     if link_model and calibrate.LinkModel.load(link_model).needs_net() and not net:
         raise ValueError("The link model %s uses the aligned-pair networks. Add --net." % link_model)
     if net:
-        from . import verify
+        from . import verify, weights
+        if not deep.available():
+            raise ValueError("The networks need torch. Install diestudy with its deep extra, as the README shows.")
         if not verify.available():
-            raise ValueError("The networks need torch and their weights. Run diestudy weights fetch, then check %s."
-                             % os.path.join(verify.net_dir(), "nets.json"))
+            weights.ensure()  # the first run with the networks downloads them
+        if not verify.available():
+            raise ValueError("The networks' files are missing or changed. Type diestudy weights to see which, then "
+                             "diestudy weights fetch.")
         if not xfeat:
             raise ValueError("The networks also use XFeat. Remove --no-xfeat.")
     if xfeat:
@@ -251,7 +269,7 @@ def run(manifest, out, cache=None, jobs=1, link_model=None, dup_model=None, deci
     # the measured review's rank and stop scores, per type and side (diestudy review --place)
     rules = {}
     for (typ, side), plan in plans.items():
-        R, T, rule = placement.scores(plan, pairs[(pairs.type == typ) & (pairs.side == side)])
+        R, T, rule = placement.scores(plan, pairs[(pairs.type == typ) & (pairs.side == side)], small_rule=small_rule)
         placement.save(out, typ, side, plan["keys"], R, T, rule, placement.tie_key(plan, rule))
         rules["%s %s" % (typ, side)] = rule
     picks_all, pairs = pairs, pairs[~pairs.pick]  # the picks serve the ranking only
@@ -347,12 +365,13 @@ def run(manifest, out, cache=None, jobs=1, link_model=None, dup_model=None, deci
                 "model": model_note, "clustering": settings_used, "xfeat": bool(xfeat), "net": bool(net),
                 "coins_per_die": coins_per_die,
                 "k_shape": k_shape, "images": int(len(m)), "pairs_scored": int(len(picks_all)), "prep_errors": errors,
+                "same_photograph": same_photo,
                 "picks_scored": int(picks_all.pick.sum()), "placement": rules,
                 "decisions": len(dec), "charts": charts, "review_queue": int(len(rq)), "duplicates_flagged": int(len(dups)),
                 "labelled_coins": len(die_of), "label_check": label_check, "conflicts": len(conf),
                 "model_check": {k: lm.report.get("held_out") for k, lm in models.items() if (pairs.pair_profile == k).any()},
                 "scorer": scorer, "pairs_reused": int(len(reused)), "pairs_resumed": int(len(resumed)),
-                "pairs_new": int(len(todo)), "seconds": timing}
+                "pairs_new": int(len(todo)), "seconds": timing, "options": options}
     timing["exports"] = round(time.time() - t3, 1)
     timing["total"] = round(time.time() - t0, 1)
     json.dump(run_info, open(os.path.join(out, "run.json"), "w"), indent=1, default=str)
@@ -360,6 +379,28 @@ def run(manifest, out, cache=None, jobs=1, link_model=None, dup_model=None, deci
     shutil.rmtree(os.path.join(out, "partial_scores"), ignore_errors=True)
     _report(out, study, est, q, run_info, figures, known)
     return run_info
+
+
+def rerun(out, jobs=1):
+    """Run the study in out again with the options of its last run and the decisions in out/decisions.json. The pair
+    scores are reused, so only the clustering, estimates and pages are redone."""
+    try:
+        info = json.load(open(os.path.join(out, "run.json")))
+    except (OSError, ValueError):
+        info = {}
+    o = dict(info.get("options") or {})
+    manifest, cwd = o.pop("manifest", None), o.pop("cwd", None)
+    if not manifest or not os.path.exists(manifest):
+        raise ValueError("This study was made by an older diestudy or from a manifest that has moved. Run it again "
+                         "with diestudy study.")
+    # the page that asks for the rerun may run in another folder than the first run did
+    m = load_manifest(manifest)
+    if cwd:
+        m["image"] = [p if os.path.isabs(p) else os.path.join(cwd, p) for p in m.image.astype(str)]
+    m.attrs.update(path=manifest, cwd=cwd)
+    dec = os.path.join(out, "decisions.json")
+    o["coins_per_die"] = tuple(o.get("coins_per_die") or (10000, 30000))
+    return run(m, out, cache=info.get("cache"), jobs=jobs, decisions=dec if os.path.exists(dec) else None, **o)
 
 
 def _safe(s):
