@@ -5,6 +5,7 @@ whole groups (types, hoards or sets) together so no group is scored by a model t
 returns are nested: the isotonic map applied to a held-out fold is fitted on the other folds only, so no group's
 probabilities depend on its own labels.
 """
+import inspect
 import json
 
 import joblib
@@ -42,8 +43,16 @@ def design(df, columns=None):
     return X
 
 
+def logistic(C=1.0, **kw):
+    """Logistic regression with inverse penalty C. scikit-learn 1.10 names the penalty alpha = 1 / C and 1.14 drops C,
+    so the penalty goes under whichever name the installed version takes."""
+    if "alpha" in inspect.signature(LogisticRegression).parameters:
+        return LogisticRegression(alpha=1.0 / C, **kw)
+    return LogisticRegression(C=C, **kw)
+
+
 def _base():
-    return make_pipeline(StandardScaler(), LogisticRegression(C=0.5, class_weight="balanced", max_iter=5000))
+    return make_pipeline(StandardScaler(), logistic(0.5, class_weight="balanced", max_iter=5000))
 
 
 def _iso():

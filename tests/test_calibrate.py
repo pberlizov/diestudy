@@ -55,3 +55,24 @@ def test_missing_feature_values_are_refused():
     df.loc[3, "hp_ncc"] = np.nan
     with pytest.raises(ValueError, match="hp_ncc"):
         calibrate.design(df)
+
+
+def test_logistic_gives_the_fit_of_the_old_penalty_parameter():
+    """scikit-learn 1.10 renamed the penalty C to alpha = 1 / C and 1.14 drops C. Where both names exist they must give
+    the same fit."""
+    import inspect
+    import warnings
+
+    from sklearn.linear_model import LogisticRegression
+    if "C" not in inspect.signature(LogisticRegression).parameters:
+        pytest.skip("this scikit-learn has no C to compare with")
+    rng = np.random.default_rng(0)
+    x = rng.normal(size=(200, 3))
+    y = (x @ np.array([1.0, -0.5, 0.2]) + rng.normal(size=200) > 0).astype(int)
+    new = calibrate.logistic(0.5, max_iter=5000).fit(x, y)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", FutureWarning)
+        old = LogisticRegression(C=0.5, max_iter=5000).fit(x, y)
+    assert np.allclose(new.coef_, old.coef_, atol=1e-6) and np.allclose(new.intercept_, old.intercept_, atol=1e-6)
+    other = calibrate.logistic(0.005, max_iter=5000).fit(x, y)
+    assert not np.allclose(other.coef_, old.coef_, atol=1e-3)  # control: another penalty gives another fit

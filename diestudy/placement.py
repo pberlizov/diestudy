@@ -58,8 +58,8 @@ def scores(p, pairs):
     keys, L = p["keys"], p["listed"]
     n = len(keys)
     pos = {k: i for i, k in enumerate(keys)}
-    a = np.array([pos.get(x, -1) for x in pairs.key_a])
-    b = np.array([pos.get(x, -1) for x in pairs.key_b])
+    a = np.array([pos.get(x, -1) for x in pairs.key_a], dtype=np.int64)  # int even when the set has no pairs
+    b = np.array([pos.get(x, -1) for x in pairs.key_b], dtype=np.int64)
     ok = (a >= 0) & (b >= 0)
     a, b, sub = a[ok], b[ok], pairs[ok]
     listed = L[a, b]
@@ -118,7 +118,8 @@ class Session:
     def __init__(self, keys, R, T, order, cut=ranking.CUT, tie=None, other=None):
         self.keys, self.R, self.T, self.cut, self.tie, self.other = list(keys), R, T, cut, tie, other
         self.pos = {k: i for i, k in enumerate(self.keys)}
-        self.order = [k for k in order if k in self.pos]
+        self.base = [k for k in order if k in self.pos]  # every coin of the set, in review order
+        self.order = list(self.base)  # the coins placed, in the order placed, then those still to place
         self.log = []
         self._rebuild()
 
@@ -182,12 +183,23 @@ class Session:
         if key in self.order[len(self.log):]:
             self.order.remove(key)
 
+    def readd(self, key):
+        """Put a dropped coin back among the coins still to place, at its place in the review order."""
+        if key in self.pos and key not in self.order:
+            todo = set(self.order[len(self.log):]) | {key}
+            self.order = self.order[:len(self.log)] + [k for k in self.base if k in todo]
+
     def restore(self, log):
-        """Replay a saved log, up to the first entry out of this session's order or naming a die not yet made."""
-        self.log, n = [], 0
+        """Replay a saved log, up to the first entry naming a coin outside this set, a coin placed twice or a die not
+        yet made. The coins placed come first in the order, in the order placed (a coin marked unreadable after its
+        placement stays in its die); the others follow as before."""
+        self.log, n, seen = [], 0, set()
         for k, d in log:
-            if len(self.log) >= len(self.order) or k != self.order[len(self.log)] or not 0 <= int(d) <= n:
+            if k not in self.pos or k in seen or not 0 <= int(d) <= n:
                 break
             self.log.append((k, int(d)))
+            seen.add(k)
             n = max(n, int(d) + 1)
+        keep = set(self.order)
+        self.order = [k for k, _ in self.log] + [k for k in self.base if k in keep and k not in seen]
         self._rebuild()

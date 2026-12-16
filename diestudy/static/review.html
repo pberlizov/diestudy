@@ -88,7 +88,7 @@ function show(res){
   $("card").className = "";
   $("card").innerHTML = `
   <div class="qhead"><div><div class="kicker">${esc(q.group)}</div><h1>${esc(q.why)}</h1>
-    <div class="meta">${plural(q.inliers, "matching point")}${q.url_a ? ` <a href="${q.url_a}" target="_blank" rel="noopener">record A</a>` : ""}${q.url_b ? `<a href="${q.url_b}" target="_blank" rel="noopener">record B</a>` : ""}</div></div>
+    <div class="meta">${plural(q.inliers, "matching point")}${q.url_a ? ` <a href="${q.url_a}" target="_blank" rel="noopener">record A</a>` : ""}${q.url_b ? ` <a href="${q.url_b}" target="_blank" rel="noopener">record B</a>` : ""}</div></div>
    <div class="prob"><span>Link probability</span><b>${q.p.toFixed(2)}</b><i><s style="width:${Math.round(q.p * 100)}%"></s></i></div></div>
   <div class="dies"><div><div class="lab">${two ? "Die of coin A" : "The die"}, ${plural(q.die_a.length, "coin")}</div><div class="strip">${strip(q.die_a, q.a)}</div></div>
   ${two ? `<div><div class="lab">Die of coin B, ${plural(q.die_b.length, "coin")}</div><div class="strip">${strip(q.die_b, q.b)}</div></div>` : ""}</div>
@@ -114,12 +114,15 @@ function markSel(){ document.querySelectorAll("#dies img").forEach(im => im.clas
     <button class="quiet" id="cy">B unreadable<kbd>Y</kbd></button><button class="quiet" id="cc">Clear</button></div>`;
   $("cs").onclick = () => decide("same"); $("cd").onclick = () => decide("different"); $("cu").onclick = () => decide("unsure");
   $("cx").onclick = () => mark(a); $("cy").onclick = () => mark(b); $("cc").onclick = () => { sel = []; markSel(); }; wireViews(); }
-async function decide(d){ if (sel.length < 2) return; const res = await post("/api/answer", {a: sel[0], b: sel[1], decision: d});
-  sel = []; showState(res.state); cur = (res.next || [])[0] || null; await loadDies(); }
-async function mark(k){ const res = await post("/api/unreadable", {key: k, value: true}); sel = []; showState(res.state); await loadDies(); }
-async function answer(d){ if (cur) show(await post("/api/answer", {a: cur.a, b: cur.b, decision: d})); }
-async function unreadable(k){ if (k) show(await post("/api/unreadable", {key: k, value: true})); }
-async function undo(){ const res = await post("/api/undo", {}); show(res); if (mode === "d") await loadDies(); if (mode === "p") await loadPlace(); }
+let busy = false;
+function once(f){ return async (...a) => { if (busy) return; busy = true;
+  try { return await f(...a); } catch (err) { console.error(err); setMode(mode); } finally { busy = false; } }; }
+const decide = once(async d => { if (sel.length < 2) return; const res = await post("/api/answer", {a: sel[0], b: sel[1], decision: d});
+  sel = []; showState(res.state); cur = (res.next || [])[0] || null; await loadDies(); });
+const mark = once(async k => { const res = await post("/api/unreadable", {key: k, value: true}); sel = []; showState(res.state); await loadDies(); });
+const answer = once(async d => { if (cur) show(await post("/api/answer", {a: cur.a, b: cur.b, decision: d})); });
+const unreadable = once(async k => { if (k) show(await post("/api/unreadable", {key: k, value: true})); });
+const undo = once(async () => { const res = await post("/api/undo", {}); show(res); if (mode === "d") await loadDies(); if (mode === "p") await loadPlace(); });
 let pl = null, pj = 0, rej = [], pg = 0;
 async function loadPlace(){ const r = await (await fetch("/api/place?g=" + pg)).json(); showState(r.state); showPlace(r.place); }
 function showPlace(p){ pl = p; pj = 0; rej = [];
@@ -143,10 +146,11 @@ function renderPlace(){ const p = pl;
   wirePlace(); wireViews(); }
 function wirePlace(){ const on = (id, f) => { const b = $(id); if (b) b.onclick = f; };
   on("ps", () => placeIn(pl.candidates[pj].die)); on("pd", notThis); on("pn", () => placeIn(null));
-  on("px", async () => { const r = await post("/api/unreadable", {key: pl.coin, value: true}); await loadPlace(); });
-  on("pz", undo); }
-async function placeIn(die){ const r = await post("/api/place", {g: pg, die: die, rejected: rej}); showState(r.state); showPlace(r.place); }
-function notThis(){ if (!pl || !pl.candidates[pj]) return; rej.push(pl.candidates[pj].die); pj++; renderPlace(); }
+  on("px", placeUnreadable); on("pz", undo); }
+const placeUnreadable = once(async () => { if (!pl || !pl.coin) return; await post("/api/unreadable", {key: pl.coin, value: true}); await loadPlace(); });
+const placeIn = once(async die => { if (!pl || !pl.coin) return;
+  const r = await post("/api/place", {g: pg, die: die, rejected: rej, coin: pl.coin}); showState(r.state); showPlace(r.place); });
+function notThis(){ if (busy || !pl || !pl.candidates[pj]) return; rej.push(pl.candidates[pj].die); pj++; renderPlace(); }
 function toggleFlicker(){ const t = $("top"); if (!t) return;
   if (flick){ clearInterval(flick); flick = null; t.style.opacity = .5; return; }
   let on = true; flick = setInterval(() => { on = !on; t.style.opacity = on ? 1 : 0; }, 450); }
@@ -159,11 +163,12 @@ $("gsel").onchange = e => { gi = +e.target.value; sel = []; loadDies(); };
 $("dies").addEventListener("click", e => { const k = e.target.dataset && e.target.dataset.key; if (!k) return;
   sel = sel.includes(k) ? sel.filter(x => x !== k) : sel.concat([k]).slice(-2); markSel(); });
 document.addEventListener("keydown", e => { if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+  if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
   const k = e.key.toLowerCase();
   if (k === "z") return undo(); if (k === "f") return toggleFlicker();
   if (mode === "p") { if (!pl || !pl.coin) return;
     if (k === "s" && pl.candidates[pj]) placeIn(pl.candidates[pj].die); else if (k === "d") notThis();
-    else if (k === "n") placeIn(null); else if (k === "x") $("px").click(); return; }
+    else if (k === "n") placeIn(null); else if (k === "x") placeUnreadable(); return; }
   if (mode === "d") { if (k === "s") decide("same"); else if (k === "d") decide("different"); else if (k === "u") decide("unsure");
     else if (k === "x" && sel[0]) mark(sel[0]); else if (k === "y" && sel[1]) mark(sel[1]); return; }
   if (k === "s") answer("same"); else if (k === "d") answer("different"); else if (k === "u") answer("unsure");

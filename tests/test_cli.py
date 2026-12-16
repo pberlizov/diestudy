@@ -36,3 +36,36 @@ def test_figures_fall_back_quietly_without_plex(caplog, monkeypatch):
     font_manager.FontManager._findfont_cached.cache_clear()
     plots.accumulation(["a", "a", "b", "c", "c", "d"], 6.0, "Dies seen")
     assert "findfont" in caplog.text
+
+
+def test_options_are_checked_with_a_plain_reason():
+    import argparse
+    assert cli._output_range("10000,30000") == (10000, 30000) and cli._output_range("5000") == (5000, 5000)
+    for bad in ("10,000,30,000", "30000,10000", "many", "0,10"):
+        with pytest.raises(argparse.ArgumentTypeError):
+            cli._output_range(bad)
+    assert cli._probability("0.5") == 0.5
+    for bad in ("1.5", "0", "high"):
+        with pytest.raises(argparse.ArgumentTypeError):
+            cli._probability(bad)
+
+
+def test_a_folder_without_photographs_or_study_gives_one_plain_sentence(tmp_path, capsys):
+    (tmp_path / "empty").mkdir()
+    (tmp_path / "empty" / "notes.txt").write_text("no coins here")
+    with pytest.raises(SystemExit) as e:
+        cli.main(["study", str(tmp_path / "empty"), "--no-review"])
+    assert e.value.code == 1 and "No photographs in" in capsys.readouterr().err
+    assert not (tmp_path / "empty_study").exists()  # nothing left behind
+    with pytest.raises(SystemExit) as e:
+        cli.main(["review", str(tmp_path / "empty"), "--no-browser"])
+    assert e.value.code == 1 and "is not a study folder" in capsys.readouterr().err
+
+
+def test_the_summary_names_the_images_left_out(capsys):
+    cli._summary("out", {"images": 1400, "pairs_scored": 36000, "prep_errors": {"a/c7_obv.jpg": "ValueError: x"}})
+    text = capsys.readouterr().out
+    assert "1,400 images, 36,000 pairs compared." in text and "Left out 1 image that could not be read:" in text
+    assert "  a/c7_obv.jpg" in text
+    cli._summary("out", {"images": 2, "pairs_scored": 1, "prep_errors": {}})
+    assert "Left out" not in capsys.readouterr().out

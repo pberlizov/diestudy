@@ -4,7 +4,7 @@ Components are drawn separately, ordered by size; within a component the reverse
 position of the obverses they pair with (one barycentric sweep each way), which removes most crossings.
 Line width grows with the number of coins showing that pairing. Output is a standalone SVG.
 """
-from collections import Counter, defaultdict
+from collections import Counter
 from xml.sax.saxutils import escape
 
 import networkx as nx

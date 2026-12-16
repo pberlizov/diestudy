@@ -30,7 +30,7 @@ def load_gray(path):
     try:
         data = np.fromfile(str(path), dtype=np.uint8)
     except OSError as e:
-        raise ValueError("unreadable image: %s (%s)" % (path, e))
+        raise ValueError("unreadable image: %s (%s)" % (path, e)) from e
     img = cv2.imdecode(data, cv2.IMREAD_GRAYSCALE) if data.size else None
     if img is None:
         raise ValueError("unreadable image: %s" % path)

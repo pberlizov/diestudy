@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.4.1 (unreleased)
+
+A full review of the code after the 0.4.0 release found and fixed the faults below.
+
+* The Place tab lost coins in two cases. A coin marked unreadable and restored with Undo left the review, and a placed
+  coin marked unreadable later cut short the placement restored when the review was opened again.
+* A study stopped with an error before writing any result when a type or side had a single coin.
+* A shortcut pressed twice before the first answer was saved sent the answer twice. In the Place tab the second press
+  placed the next coin as well. The page now waits for each answer, and the server refuses to place any coin but the
+  one on screen.
+* Keyboard shortcuts ignore keys pressed with a modifier such as Cmd or Ctrl, and Cmd+S no longer answers Same die.
+* `diestudy study` on a folder without photographs reports that it found none and leaves no empty output folder.
+  `--threshold` and `--coins-per-die` check their values, and `diestudy review` on a folder that is not a study says
+  what to give it.
+* The summary at the end of a run names each image that failed to open.
+
 ## 0.4.0 (2026-12-16)
 
 * The whole-coinage ranking of the Place tab adds the coin's mean embedding similarity to each die's score. On the 50

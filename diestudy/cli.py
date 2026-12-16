@@ -24,6 +24,28 @@ EXAMPLES = """examples:
 """
 
 
+def _probability(s):
+    try:
+        v = float(s)
+    except ValueError:
+        v = -1.0
+    if not 0.0 < v < 1.0:
+        raise argparse.ArgumentTypeError("takes a probability between 0 and 1, as in 0.5")
+    return v
+
+
+def _output_range(s):
+    """LOW,HIGH coins struck by one die, or one number for both."""
+    parts = [x.strip() for x in str(s).split(",")]
+    try:
+        lo, hi = int(parts[0]), int(parts[-1])
+    except ValueError:
+        lo = hi = 0
+    if len(parts) > 2 or not 0 < lo <= hi:
+        raise argparse.ArgumentTypeError("takes two whole numbers without thousands separators, as in 10000,30000")
+    return lo, hi
+
+
 def _run_args(r):
     r.add_argument("--study", default="die study", help="name of the study, shown in the report")
     r.add_argument("--net", action="store_true",
@@ -36,10 +58,11 @@ def _run_args(r):
                    "a JSON file (default the photo and print models, by the kind of each image)")
     r.add_argument("--duplicates-model", help="model for photographs of the same coin")
     r.add_argument("--joint-model", help="model that combines the obverse and reverse of each coin pair")
-    r.add_argument("--threshold", type=float, help="link probability at which coins join a die (default the model's)")
+    r.add_argument("--threshold", type=_probability,
+                   help="link probability at which coins join a die (default the model's)")
     r.add_argument("--linkage", choices=["single", "average", "complete"], help="clustering rule (default the model's)")
     r.add_argument("--no-xfeat", action="store_true", help="leave out XFeat features even when torch is installed")
-    r.add_argument("--coins-per-die", default="10000,30000",
+    r.add_argument("--coins-per-die", default="10000,30000", type=_output_range,
                    help="low and high output of one die, for the coinage estimate (default 10000,30000)")
     r.add_argument("--uri-base", help="web address of your published dies, for nomisma.ttl (default example.org)")
 
@@ -57,7 +80,7 @@ def _model(name, net):
 
 def _run(a, manifest, out):
     from . import pipeline
-    lo, hi = (int(x) for x in a.coins_per_die.split(","))
+    lo, hi = a.coins_per_die
     model, net = _model(a.model, a.net)
     return pipeline.run(manifest, out, cache=a.cache, jobs=a.jobs, link_model=model, dup_model=a.duplicates_model,
                         decisions=a.decisions, threshold=a.threshold, linkage=a.linkage, coins_per_die=(lo, hi),
@@ -67,12 +90,21 @@ def _run(a, manifest, out):
 
 def _init(folder, out, reverse_first, prints):
     from . import intake
+    if not os.path.isdir(folder):
+        raise ValueError("Cannot find the folder %s." % folder)
+    made = not os.path.isdir(out)
     os.makedirs(out, exist_ok=True)
     m, problems = intake.scan(folder, out, reverse_first=reverse_first, profile="print" if prints else "photo")
+    if not len(m) and not problems:
+        if made and not os.listdir(out):
+            os.rmdir(out)
+        raise ValueError("No photographs in %s. diestudy reads .jpg, .jpeg, .png, .tif, .tiff, .webp and .bmp files."
+                         % folder)
     path = os.path.join(out, "manifest.csv")
     m.drop(columns=[c for c in ("source_image",) if c in m and m[c].isna().all()]).to_csv(path, index=False)
-    print("%d coins and %d images (%d obverse, %d reverse) in %d type%s." % (
-        m.coin.nunique(), len(m), int((m.side == "obv").sum()), int((m.side == "rev").sum()), m.type.nunique(),
+    print("%d coin%s and %d images (%d obverse, %d reverse) in %d type%s." % (
+        m.coin.nunique(), "" if m.coin.nunique() == 1 else "s", len(m), int((m.side == "obv").sum()),
+        int((m.side == "rev").sum()), m.type.nunique(),
         "" if m.type.nunique() == 1 else "s"))
     print("Manifest: %s" % path)
     for p, why in problems:
@@ -87,6 +119,13 @@ def _default_out(photos):
 
 def _summary(out, info):
     print("%s images, %s pairs compared." % (format(info["images"], ","), format(info["pairs_scored"], ",")))
+    bad = sorted(info.get("prep_errors") or {})
+    if bad:
+        print("Left out %d image%s that could not be read:" % (len(bad), "" if len(bad) == 1 else "s"))
+        for p in bad[:20]:
+            print("  %s" % p)
+        if len(bad) > 20:
+            print("  and %d more, listed in run.json" % (len(bad) - 20))
     print("Report: %s" % os.path.join(out, "report.html"))
 
 
@@ -177,6 +216,9 @@ def _main(a):
             print("Open the review with: diestudy review %s" % out)
     elif a.cmd == "review":
         from . import serve
+        if not os.path.exists(os.path.join(a.out, "pairs.csv")):
+            raise ValueError("%s is not a study folder. Give the folder diestudy study wrote, such as photos_study."
+                             % a.out)
         serve.serve(a.out, port=a.port, cache=a.cache, open_browser=not a.no_browser)
     elif a.cmd == "weights":
         from . import weights

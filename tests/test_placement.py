@@ -60,9 +60,24 @@ def test_session_undo_and_restore_replay_the_same_state():
     s3 = placement.Session(keys, R, T, [keys[i] for i in order])
     s3.restore(full[:-5])
     assert s3.candidates() == s.candidates()
-    bad = [(full[1][0], 0)] + full[1:]  # out of order: nothing restored
-    s3.restore(bad)
+    s3.restore([full[0], full[0]] + full[1:])  # a coin placed twice ends the replay
+    assert s3.log == full[:1]
+    s3.restore([("not a key", 0)] + full)  # so does a coin outside the set
     assert s3.log == []
+    s3.restore([(k, d + 1) for k, d in full])  # and a die not yet made
+    assert s3.log == []
+    s3.restore([(full[1][0], 0), (full[0][0], 1)])  # another order is a valid log
+    assert [k for k, _ in s3.log] == [full[1][0], full[0][0]] and s3.order[:2] == [full[1][0], full[0][0]]
+    assert sorted(s3.order) == sorted(s3.base) and s3.current() == full[2][0]
+
+
+def test_a_set_of_one_coin_scores_without_pairs():
+    """A type folder with one coin (or one side photographed once) has no pairs; its scores are 1 x 1."""
+    none = pd.DataFrame({"key_a": [], "key_b": [], "p": []})
+    R, T, rule = placement.scores(placement.plan(["k1"], []), none)
+    assert R.shape == T.shape == (1, 1) and rule == "top3"
+    s = placement.Session(["k1"], R, T, ["k1"])
+    assert s.candidates() == [] and s.place() == ("k1", 0) and s.current() is None
 
 
 def test_scores_choose_the_rule_by_set_size(tmp_path):
@@ -186,6 +201,20 @@ def test_place_refuses_unknown_dies_and_foreign_posts(place_live):
     assert status == 403
     status, _ = _req(port, "POST", "/api/place", {"g": 5, "die": None, "rejected": []}, {"X-Token": token})
     assert status == 400
+    status, _ = _req(port, "POST", "/api/place", {"g": -1, "die": None, "rejected": []}, {"X-Token": token})
+    assert status == 400
+
+
+def test_a_second_click_on_a_stale_page_places_nothing(place_live):
+    study_, port, token, ks, die, path = place_live
+    first = json.loads(_req(port, "GET", "/api/place?g=0")[1])["place"]["coin"]
+    click = {"g": 0, "die": None, "rejected": [], "coin": first}
+    status, body = _req(port, "POST", "/api/place", click, {"X-Token": token})
+    assert status == 200 and json.loads(body)["place"]["placed"] == 1  # control: the current coin is placed
+    status, _ = _req(port, "POST", "/api/place", click, {"X-Token": token})
+    assert status == 400
+    p = json.loads(_req(port, "GET", "/api/place?g=0")[1])["place"]
+    assert p["placed"] == 1 and p["coin"] != first and p["dies"] == 1
 
 
 def test_reverse_session_with_placed_obverses_asks_what_simulate_counts():
@@ -207,10 +236,8 @@ def test_reverse_session_with_placed_obverses_asks_what_simulate_counts():
         assert truthful_review(s2, true) == want
 
 
-def test_review_server_gives_the_reverse_ranking_the_placed_obverse_dies(tmp_path):
-    """In the review server the reverse set of a type learns each coin's obverse die as the reviewer places it in the
-    obverse set, and loses it again on undo."""
-    n = 6
+def _two_sided_run(tmp_path, n=6):
+    """A run folder with one type, six coins with both sides, three dies a side, and its placement scores."""
     coin = ["c%d" % i for i in range(n)]
     ko = ["%016x" % (i + 1) for i in range(n)]
     kr = ["%016x" % (i + 101) for i in range(n)]
@@ -231,6 +258,39 @@ def test_review_server_gives_the_reverse_ranking_the_placed_obverse_dies(tmp_pat
         plan = placement.plan(sorted(ks), sorted(zip(sub.key_a, sub.key_b)))
         R, T, rule = placement.scores(plan, sub)
         placement.save(str(tmp_path), "T", side, sorted(ks), R, T, rule)
+    return ko, kr, dies
+
+
+def test_place_keeps_every_coin_through_unreadable_marks_undo_and_reopening(tmp_path):
+    """The coin to place, marked unreadable and then restored by undo, comes back as the coin to place. A coin marked
+    unreadable after its placement stays in its die, and reopening the review keeps every placement after it."""
+    ko, kr, dies = _two_sided_run(tmp_path)
+    st = serve.Study(str(tmp_path), str(tmp_path / "cache"))
+    s = st.sessions[("T", "obv")]
+    first = s.current()
+    st.set_unreadable(first, True)
+    assert s.current() != first and first not in s.order
+    st.undo()
+    assert s.current() == first
+    st.set_unreadable(first, True)
+    st.set_unreadable(first, False)  # marked readable again directly
+    assert s.current() == first
+    for _ in range(4):
+        st.place(0, None, [])
+    placed = [k for k, _ in s.log]
+    st.set_unreadable(placed[1], True)
+    st2 = serve.Study(str(tmp_path), str(tmp_path / "cache"))
+    s2 = st2.sessions[("T", "obv")]
+    assert s2.log == s.log and s2.current() == s.current() and len(s2.order) == len(s.order)
+    st2.undo()  # the history starts empty in a new server: nothing to undo
+    assert placed[1] in st2.unreadable
+
+
+def test_review_server_gives_the_reverse_ranking_the_placed_obverse_dies(tmp_path):
+    """In the review server the reverse set of a type learns each coin's obverse die as the reviewer places it in the
+    obverse set, and loses it again on undo."""
+    n = 6
+    ko, kr, dies = _two_sided_run(tmp_path, n)
     st = serve.Study(str(tmp_path), str(tmp_path / "cache"))
     rev = st.sessions[("T", "rev")]
     rev.candidates()

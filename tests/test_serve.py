@@ -5,6 +5,7 @@ import itertools
 import json
 import os
 import re
+import socket
 import threading
 
 import cv2
@@ -146,3 +147,32 @@ def test_dies_view_and_decisions_on_pairs_the_run_did_not_score(run_dir):
     finally:
         httpd.shutdown()
         httpd.server_close()
+
+
+def _opened_port(run_dir, port, monkeypatch, capsys):
+    """The port serve() opens when asked for port, read from the address it prints."""
+    path, cache, ks, die = run_dir
+
+    def stop(self, *a, **k):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(serve.ThreadingHTTPServer, "serve_forever", stop)
+    serve.serve(path, port=port, cache=cache)
+    return int(re.search(r"127\.0\.0\.1:(\d+)/", capsys.readouterr().out).group(1))
+
+
+def test_review_takes_a_free_port_when_the_asked_one_is_taken(run_dir, monkeypatch, capsys):
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    free = s.getsockname()[1]
+    s.close()
+    assert _opened_port(run_dir, free, monkeypatch, capsys) == free  # control: a free port is kept
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    s.listen(1)
+    taken = s.getsockname()[1]
+    try:
+        opened = _opened_port(run_dir, taken, monkeypatch, capsys)
+    finally:
+        s.close()
+    assert opened not in (taken, 0)

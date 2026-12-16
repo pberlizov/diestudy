@@ -10,7 +10,6 @@ unreadable listed too.
 The server answers only on 127.0.0.1, only to requests whose Host header names it, and only to posts carrying the
 token of the page it served; images are served only for coins of the study.
 """
-import html
 import json
 import os
 import re
@@ -83,8 +82,10 @@ class Study:
         self.sessions = {}
         for g, (keys, R, T, rule, tie) in placement.load(run_dir).items():
             if g in self.groups:
-                order = sorted((k for k in self.groups[g] if k not in self.unreadable), key=lambda k: (coin.get(k, ""), k))
+                order = sorted(self.groups[g], key=lambda k: (coin.get(k, ""), k))
                 s = placement.Session(keys, R, T, order, tie=tie)
+                for k in self.unreadable:
+                    s.drop(k)
                 s.rule = rule
                 s.restore(saved.get("%s|%s" % g, []))
                 self.sessions[g] = s
@@ -183,8 +184,8 @@ class Study:
             for g, ks in self.groups.items():
                 if key in ks:
                     self._form(g)
-                    if value and g in self.sessions:
-                        self.sessions[g].drop(key)
+                    if g in self.sessions:
+                        (self.sessions[g].drop if value else self.sessions[g].readd)(key)
             self._save()
 
     # the measured review
@@ -204,15 +205,21 @@ class Study:
                 "candidates": s.candidates()[:80],
                 "labels": {m: self.label.get(m, m) for c in s.candidates()[:80] for m in c["members"]}}
 
-    def place(self, gi, die, rejected):
+    def place(self, gi, die, rejected, coin=None):
         """Place the current coin of group gi in die (None: a new die), having said no to the dies in rejected.
-        Recorded as decisions too: different from each rejected die's closest coin, same as the chosen die's."""
+        Recorded as decisions too: different from each rejected die's closest coin, same as the chosen die's.
+        A coin other than the current one is refused, so a second click on a stale page places nothing."""
         with self.lock:
-            g = self.place_groups()[gi]
+            gs = self.place_groups()
+            if not 0 <= gi < len(gs):
+                raise ValueError("no such group")
+            g = gs[gi]
             s = self.sessions[g]
             k = s.current()
             cands = {c["die"]: c for c in s.candidates()}
-            if k is None or (die is not None and die not in cands) or any(d not in cands or d == die for d in rejected):
+            if k is None or (coin is not None and coin != k):
+                raise KeyError("not the current coin")
+            if (die is not None and die not in cands) or any(d not in cands or d == die for d in rejected):
                 raise KeyError("unknown die")
             changes = []
             for d, v in [(d, "different") for d in rejected] + ([(die, "same")] if die is not None else []):
@@ -256,6 +263,8 @@ class Study:
                 for g, ks in self.groups.items():
                     if x in ks:
                         self._form(g)
+                        if g in self.sessions:  # the coin leaves or rejoins the coins still to place
+                            (self.sessions[g].drop if old else self.sessions[g].readd)(x)
             self._save()
             return True
 
@@ -371,6 +380,8 @@ def make_handler(study, token, port):
                     nonce = secrets.token_urlsafe(12)
                     body = PAGE.replace("__TOKEN__", token).replace("__NONCE__", nonce)
                     return self._send(200, body, "text/html; charset=utf-8", nonce=nonce)
+                if u.path == "/favicon.ico":  # browsers ask for it, and a 404 shows as an error in their console
+                    return self._send(204, b"", "image/x-icon")
                 if len(parts) == 3 and parts[1] == "fonts" and parts[2] in FONT_NAMES:
                     with open(os.path.join(style.FONT_DIR, parts[2]), "rb") as f:
                         return self._send(200, f.read(), "font/woff2")
@@ -425,7 +436,8 @@ def make_handler(study, token, port):
                 elif path == "/api/place":
                     gi = int(body["g"])
                     die = None if body.get("die") is None else int(body["die"])
-                    study.place(gi, die, [int(d) for d in body.get("rejected", [])][:500])
+                    coin = None if body.get("coin") is None else str(body["coin"])
+                    study.place(gi, die, [int(d) for d in body.get("rejected", [])][:500], coin)
                     return self._json({"place": study.place_state(gi), "state": study.state()})
                 else:
                     return self._send(404, "not found", "text/plain")
@@ -439,17 +451,23 @@ def make_handler(study, token, port):
 def server(run_dir, port=8765, cache=None, **kw):
     """The study and an HTTP server bound to 127.0.0.1 (not started). port=0 picks a free port."""
     study = Study(run_dir, cache, **kw)
-    token = secrets.token_urlsafe(24)
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), None)
-    httpd.RequestHandlerClass = make_handler(study, token, httpd.server_address[1])
+    httpd, token = _bind(study, port)
     return study, httpd, token
 
 
+def _bind(study, port):
+    token = secrets.token_urlsafe(24)
+    httpd = ThreadingHTTPServer(("127.0.0.1", port), None)
+    httpd.RequestHandlerClass = make_handler(study, token, httpd.server_address[1])
+    return httpd, token
+
+
 def serve(run_dir, port=8765, cache=None, open_browser=False):
+    study = Study(run_dir, cache)
     try:
-        study, httpd, _ = server(run_dir, port, cache)
+        httpd, _ = _bind(study, port)
     except OSError:  # the port is taken, often by an earlier review still open: take any free port
-        study, httpd, _ = server(run_dir, 0, cache)
+        httpd, _ = _bind(study, 0)
     url = "http://127.0.0.1:%d/" % httpd.server_address[1]
     print("Review of %s open at %s\nDecisions are saved to %s\nPress Ctrl+C to stop." % (
         study.study, url, study.decisions_path))

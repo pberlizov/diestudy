@@ -7,9 +7,10 @@ a die. Flags go to review; nothing is merged without a decision.
 import joblib
 import numpy as np
 import pandas as pd
-from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
+
+from .calibrate import logistic
 
 COLUMNS = ["sil_iou", "hp_ncc", "ncc", "ssim_dist", "log_inliers", "lf_ncc", "vhf_ncc", "log_g_inliers"]
 
@@ -25,7 +26,7 @@ def design(df):
 
 class DuplicateModel:
     def __init__(self):
-        self.model = make_pipeline(StandardScaler(), LogisticRegression(C=0.5, class_weight="balanced", max_iter=5000))
+        self.model = make_pipeline(StandardScaler(), logistic(0.5, class_weight="balanced", max_iter=5000))
 
     def fit(self, df, is_duplicate):
         """Fit on same-die pairs only: duplicates against distinct coins of one die."""

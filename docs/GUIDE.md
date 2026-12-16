@@ -19,7 +19,8 @@ Maroneia/
 ```
 
 End each file name with the side of the coin, as in `ANS_1944.100.24_obv.jpg`. The rest of the name becomes the
-name of the coin in the results.
+name of the coin in the results. Each run of spaces or punctuation in it becomes one underscore. The files
+`lot 12 - obv` and `lot_12_rev` thus make one coin, named `lot_12`.
 
 | side | endings |
 |---|---|

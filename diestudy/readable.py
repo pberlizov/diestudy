@@ -12,12 +12,12 @@ import cv2
 import joblib
 import numpy as np
 import pandas as pd
-from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import GroupKFold
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 from . import match
+from .calibrate import logistic
 
 MEASURES = ["log_sharpness", "contrast", "hp_std", "noise_ratio", "log_features", "grad_mean", "log_radius"]
 
@@ -59,7 +59,7 @@ def labels(pairs, p_col="p", hi=0.5, lo=0.1):
 
 
 def _model():
-    return make_pipeline(StandardScaler(), LogisticRegression(C=0.5, max_iter=5000))
+    return make_pipeline(StandardScaler(), logistic(0.5, max_iter=5000))
 
 
 class ReadabilityModel:

@@ -24,9 +24,9 @@ def recalibration(p_answered, same, min_answers=MIN_ANSWERS):
     same = np.asarray(same, bool)
     if len(same) < min_answers or same.all() or not same.any():
         return None
-    from sklearn.linear_model import LogisticRegression
+    from .calibrate import logistic
     x = _logit(p_answered).reshape(-1, 1)
-    m = LogisticRegression(C=1.0).fit(x, same.astype(int))
+    m = logistic(1.0).fit(x, same.astype(int))
     a, b = float(m.coef_[0, 0]), float(m.intercept_[0])
     return (a, b) if a > 0 else None
 

@@ -93,10 +93,11 @@ def _design(J):
 
 
 def _logistic():
-    from sklearn.linear_model import LogisticRegression
     from sklearn.pipeline import make_pipeline
     from sklearn.preprocessing import StandardScaler
-    return make_pipeline(StandardScaler(), LogisticRegression(C=1.0, max_iter=2000))
+
+    from .calibrate import logistic
+    return make_pipeline(StandardScaler(), logistic(1.0, max_iter=2000))
 
 
 def table(pairs, p_col="p", group_col="issue", label_col=None):
