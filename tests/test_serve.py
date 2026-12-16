@@ -75,7 +75,7 @@ def test_answers_change_dies_and_are_saved(live):
     assert status == 200 and re.search(r'TOKEN = "([^"]+)"', page.decode()).group(1) == token
     status, body = _req(port, "GET", "/api/next")
     q = json.loads(body)["next"][0]
-    assert q["why"] == "possible merge of two dies" and len(q["die_a"]) == 3 and len(q["die_b"]) == 3
+    assert q["why"] == "Are these two dies one?" and len(q["die_a"]) == 3 and len(q["die_b"]) == 3
     dies_before = json.loads(body)["state"]["groups"][0]["dies"]
     status, body = _req(port, "POST", "/api/answer", {"a": q["a"], "b": q["b"], "decision": "same"},
                         {"X-Token": token})

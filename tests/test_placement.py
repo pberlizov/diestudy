@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 
 from diestudy import placement, ranking, serve
-from test_ranking import hard_small_study, study
+from test_ranking import hard_small_study, obverse_dies, plateau_study, study
 from test_serve import _req, run_dir  # noqa: F401  (fixture)
 
 
@@ -186,3 +186,68 @@ def test_place_refuses_unknown_dies_and_foreign_posts(place_live):
     assert status == 403
     status, _ = _req(port, "POST", "/api/place", {"g": 5, "die": None, "rejected": []}, {"X-Token": token})
     assert status == 400
+
+
+def test_reverse_session_with_placed_obverses_asks_what_simulate_counts():
+    """A reverse session told each coin's placed obverse die (other) asks exactly the questions simulate counts with
+    the die-pair prior, and an obverse placed after the session started still reaches its ranking."""
+    for seed in range(3):
+        R, T, tie, order, dies = plateau_study(seed)
+        pair = obverse_dies(order, dies, seed)
+        keys = ["k%03d" % i for i in range(len(R))]
+        true = {keys[i]: d for i, d in zip(order, dies)}
+        obv = {keys[i]: p for i, p in enumerate(pair) if p is not None}
+        want = ranking.simulate(order, dies, R, T, tie=tie, pair=pair)["decisions"]
+        assert want != ranking.simulate(order, dies, R, T, tie=tie)["decisions"]
+        s = placement.Session(keys, R, T, [keys[i] for i in order], tie=tie, other=lambda: obv)
+        assert truthful_review(s, true) == want
+        late = {}
+        s2 = placement.Session(keys, R, T, [keys[i] for i in order], tie=tie, other=lambda: late)
+        late.update(obv)  # the obverses are placed after the reverse session opened
+        assert truthful_review(s2, true) == want
+
+
+def test_review_server_gives_the_reverse_ranking_the_placed_obverse_dies(tmp_path):
+    """In the review server the reverse set of a type learns each coin's obverse die as the reviewer places it in the
+    obverse set, and loses it again on undo."""
+    n = 6
+    coin = ["c%d" % i for i in range(n)]
+    ko = ["%016x" % (i + 1) for i in range(n)]
+    kr = ["%016x" % (i + 101) for i in range(n)]
+    dies = [0, 0, 1, 1, 2, 2]
+    rows = []
+    for side, ks in (("obv", ko), ("rev", kr)):
+        for a in range(n):
+            for b in range(a + 1, n):
+                rows.append({"key_a": ks[a], "key_b": ks[b], "p": 0.9 if dies[a] == dies[b] else 0.05,
+                             "type": "T", "side": side})
+    pairs = pd.DataFrame(rows)
+    pairs.to_csv(tmp_path / "pairs.csv", index=False)
+    pd.DataFrame({"key": ko + kr, "coin": coin + coin, "side": ["obv"] * n + ["rev"] * n, "type": "T"}).to_csv(
+        tmp_path / "dies.csv", index=False)
+    json.dump({"study": "two sides"}, open(tmp_path / "run.json", "w"))
+    for side, ks in (("obv", ko), ("rev", kr)):
+        sub = pairs[pairs.side == side]
+        plan = placement.plan(sorted(ks), sorted(zip(sub.key_a, sub.key_b)))
+        R, T, rule = placement.scores(plan, sub)
+        placement.save(str(tmp_path), "T", side, sorted(ks), R, T, rule)
+    st = serve.Study(str(tmp_path), str(tmp_path / "cache"))
+    rev = st.sessions[("T", "rev")]
+    rev.candidates()
+    assert rev.pair == [None] * n
+    made = {}
+    for _ in range(n):
+        k = st.sessions[("T", "obv")].current()
+        d = dies[ko.index(k)]
+        cands = [c["die"] for c in st.sessions[("T", "obv")].candidates()]
+        if d in made:
+            st.place(0, made[d], cands[:cands.index(made[d])])
+        else:
+            made[d] = st.sessions[("T", "obv")].n_dies
+            st.place(0, None, [c["die"] for c in st.sessions[("T", "obv")].candidates() if c["asked"]])
+    rev.candidates()
+    placed = dict(st.sessions[("T", "obv")].log)
+    assert rev.pair == [placed[ko[kr.index(k)]] for k in rev.keys]
+    st.undo()
+    rev.candidates()
+    assert sum(p is None for p in rev.pair) == 1

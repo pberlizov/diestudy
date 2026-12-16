@@ -105,7 +105,9 @@ def run_with_progress(tasks, n_jobs, label, total=None, every=0.1, on_result=Non
         done += len(r) if isinstance(r, list) else 1
         if not quiet and total >= 200 and done / total >= next_at:
             left = (time.time() - t0) / done * (total - done) / 60
-            sys.stderr.write("%s: %d of %d, about %.0f min left\n" % (label, done, total, left))
+            eta = ("done" if done >= total else "less than a minute left" if left < 1
+                   else "%.0f minute%s left" % (left, "" if round(left) == 1 else "s"))
+            sys.stderr.write("%s %s of %s, %s\n" % (label, format(done, ","), format(total, ","), eta))
             next_at += every
     return out
 
@@ -116,7 +118,7 @@ def prepare_all(paths, cache_dir, n_jobs=1, size=prep.SIZE, nfeatures=2500, prof
     os.makedirs(cache_dir, exist_ok=True)
     profiles = profiles or ["photo"] * len(paths)
     res = run_with_progress((delayed(_prepare_one)(p, cache_dir, size, nfeatures, pr) for p, pr in zip(paths, profiles)),
-                            n_jobs, "preparing images", batch_size=8)
+                            n_jobs, "Preparing images", batch_size=8)
     keys = {str(p): k for p, (k, _) in zip(paths, res)}
     errors = {str(p): e for p, (k, e) in zip(paths, res) if e}
     return keys, errors
@@ -202,6 +204,6 @@ def score_pairs(pairs, cache_dir, n_jobs=1, chunk=150, xfeat=False, score_kw=Non
     tasks = (delayed(_score_chunk)(c, cache_dir, xfeat, score_kw, net) for c in chunks)
     if parts:
         os.makedirs(parts, exist_ok=True)
-    res = run_with_progress(tasks, n_jobs, "scoring pairs", total=len(pairs), quiet=not progress,
+    res = run_with_progress(tasks, n_jobs, "Comparing pairs", total=len(pairs), quiet=not progress,
                             on_result=functools.partial(_write_part, parts) if parts else None)
     return pd.DataFrame([r for part in res for r in part])

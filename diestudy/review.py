@@ -13,33 +13,47 @@ import cv2
 import numpy as np
 import pandas as pd
 
-from . import batch, match, prep
+from . import batch, match, prep, style
 
 PAGE = r"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Die review</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>diestudy review</title>
 <style>
-:root{--bg:#fafaf7;--fg:#1d1d1b;--mut:#666;--acc:#3a6ea5;--ok:#2e7d32;--no:#c62828;--un:#8d6e00;--card:#fff;--line:#ddd}
-@media (prefers-color-scheme: dark){:root{--bg:#161616;--fg:#eee;--mut:#aaa;--card:#202020;--line:#333}}
-body{margin:0;font:15px/1.4 system-ui,sans-serif;background:var(--bg);color:var(--fg)}
-header{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);padding:10px 16px;z-index:2}
-h1{font-size:17px;margin:0 0 4px} .mut{color:var(--mut)} button{font:inherit;padding:6px 12px;margin:2px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);cursor:pointer}
-.card{max-width:1100px;margin:16px auto;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}
-.row{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start}
-.view{position:relative;width:min(48vw,420px);aspect-ratio:1}
-.view img{position:absolute;inset:0;width:100%;height:100%;border-radius:50%}
-.lab{font-size:12px;color:var(--mut);margin-top:4px}
-.same{color:var(--ok)} .different{color:var(--no)} .unsure{color:var(--un)}
-.bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;width:160px;display:inline-block;vertical-align:middle}
-.bar>i{display:block;height:100%;background:var(--acc)}
+__FONTS__
+__CSS__
+.bar{position:sticky;top:0;z-index:3;display:flex;align-items:center;flex-wrap:wrap;gap:22px;padding:10px 28px;
+background:var(--paper);border-bottom:1px solid var(--ink)}
+.brand{font-weight:600;font-size:16px}
+.study{color:var(--mute);font-size:14px}
+.tally{margin-left:auto;font-size:13px;color:var(--mute)} .tally b{color:var(--ink)}
+.nav{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.nav button{padding:5px 10px;font-size:13px}
+.nav label{font-size:13px;color:var(--mute)}
+main{max-width:1320px;margin:0 auto;padding:28px 28px 64px}
+.qhead{display:flex;justify-content:space-between;align-items:flex-end;gap:24px;padding-bottom:18px;
+border-bottom:1px solid var(--rule)}
+.kicker{font-size:12px;letter-spacing:.09em;text-transform:uppercase;color:var(--mute);margin-bottom:6px}
+.prob{min-width:220px;text-align:right}
+.prob span{display:block;font-size:12px;color:var(--mute)}
+.prob b{font-size:34px;font-weight:600;font-variant-numeric:tabular-nums}
+.prob i{display:block;height:3px;background:var(--rule);margin-top:6px} .prob i>s{display:block;height:100%;background:var(--ink)}
+.meta{font-size:13px;color:var(--mute);margin-top:6px} .meta a{margin-right:14px}
+.views{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:24px}
+@media (max-width:1000px){.views{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.view{position:relative;aspect-ratio:1;background:var(--panel)}
+.view img{position:absolute;inset:0;width:100%;height:100%}
+.lab{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:30px;font-size:12px;color:var(--mute)}
+.lab input[type=range]{width:96px;accent-color:var(--ink)} .lab button{padding:3px 8px;font-size:12px}
+.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:26px;padding-top:20px;border-top:1px solid var(--rule)}
+.actions button{padding:10px 18px}
+.answer{font-size:13px;color:var(--mute);margin-left:auto;align-self:center}
+.answer b.same{color:var(--same)} .answer b.different{color:var(--diff)}
 </style></head><body>
-<header><h1>Die review: <span id="title"></span></h1>
-<div class="mut">Pair <b id="pos"></b> of <b id="tot"></b> &middot; decided <b id="done"></b> &middot;
-keys: <b>S</b> same die, <b>D</b> different, <b>U</b> unsure, <b>&larr;/&rarr;</b> move, <b>F</b> flicker</div>
-<div><button onclick="go(-1)">&larr; Previous</button><button onclick="go(1)">Next &rarr;</button>
-<button onclick="nextOpen()">Next undecided</button><button onclick="dl()">Download decisions.json</button>
-<label class="mut"><input type="file" accept=".json" onchange="imp(this)"> import decisions</label></div></header>
-<div class="card" id="card"></div>
+<header class="bar"><div class="brand">diestudy</div><div class="study" id="title"></div>
+<div class="nav"><button onclick="go(-1)">Previous</button><button onclick="go(1)">Next</button>
+<button onclick="nextOpen()">Next undecided</button><button onclick="dl()">Save decisions.json</button>
+<label>Load decisions <input type="file" accept=".json" onchange="imp(this)"></label></div>
+<div class="tally">Pair <b id="pos"></b> of <b id="tot"></b>, <b id="done"></b> decided</div></header>
+<main id="card"></main>
 <script>
 const DATA = __DATA__;
 const KEY = "diestudy:" + DATA.study;
@@ -56,23 +70,19 @@ function render(){
   document.getElementById("done").textContent = Object.keys(dec).length;
   if (flick) { clearInterval(flick); flick = null; }
   document.getElementById("card").innerHTML = `
-  <div class="row" style="justify-content:space-between"><div>
-   <b>${p.label_a}</b> &nbsp;vs&nbsp; <b>${p.label_b}</b><br>
-   <span class="mut">model link probability</span> <span class="bar"><i style="width:${(100*p.p).toFixed(0)}%"></i></span>
-   <b>${p.p.toFixed(2)}</b> &middot; <span class="mut">aligned by ${p.align}, ${p.inliers} points agree within 3 px</span>
-   ${p.why ? '&middot; <span class="mut">why asked: ' + p.why + '</span>' : ''}<br>
-   ${p.url_a ? '<a href="' + p.url_a + '" target="_blank" rel="noopener">record A</a> ' : ''}${p.url_b ? '<a href="' + p.url_b + '" target="_blank" rel="noopener">record B</a>' : ''}<br>
-   decision: <b class="${d}">${d || "none"}</b></div>
-   <div><button onclick="set('same')">Same die (S)</button><button onclick="set('different')">Different (D)</button>
-   <button onclick="set('unsure')">Unsure (U)</button></div></div>
-  <div class="row" style="margin-top:10px">
-   <div><div class="view"><img src="${p.img_a}" alt="side A"></div><div class="lab">A: ${p.label_a}</div></div>
-   <div><div class="view"><img src="${p.img_b}" alt="side B aligned to A"></div><div class="lab">B, aligned to A</div></div>
-   <div><div class="view" id="ov"><img src="${p.img_a}" alt=""><img id="top" src="${p.img_b}" alt="" style="opacity:.5"></div>
-     <div class="lab">overlay <input type="range" min="0" max="100" value="50" oninput="document.getElementById('top').style.opacity=this.value/100">
-     <button onclick="toggleFlicker()">flicker (F)</button></div></div>
-   <div><div class="view"><img src="${p.img_diff}" alt="difference"></div><div class="lab">difference of fine detail (dark = agree)</div></div>
-  </div>`;
+  <div class="qhead"><div><div class="kicker">${p.why || "Pair"}</div><h1>${p.label_a} and ${p.label_b}</h1>
+   <div class="meta">${p.inliers} matching points${p.url_a ? ' <a href="' + p.url_a + '" target="_blank" rel="noopener">record A</a>' : ''}${p.url_b ? '<a href="' + p.url_b + '" target="_blank" rel="noopener">record B</a>' : ''}</div></div>
+   <div class="prob"><span>Link probability</span><b>${p.p.toFixed(2)}</b><i><s style="width:${(100 * p.p).toFixed(0)}%"></s></i></div></div>
+  <div class="views">
+   <div><div class="view"><img src="${p.img_a}" alt="coin A"></div><div class="lab"><span>A&ensp;${p.label_a}</span></div></div>
+   <div><div class="view"><img src="${p.img_b}" alt="coin B aligned to coin A"></div><div class="lab"><span>B&ensp;${p.label_b}, aligned</span></div></div>
+   <div><div class="view"><img src="${p.img_a}" alt=""><img id="top" src="${p.img_b}" alt="" style="opacity:.5"></div>
+     <div class="lab"><span>Overlay</span><span><input type="range" min="0" max="100" value="50" aria-label="overlay" oninput="document.getElementById('top').style.opacity=this.value/100">
+     <button onclick="toggleFlicker()">Flicker<kbd>F</kbd></button></span></div></div>
+   <div><div class="view"><img src="${p.img_diff}" alt="difference of fine detail"></div><div class="lab"><span>Difference</span><span>dark areas agree</span></div></div>
+  </div>
+  <div class="actions"><button class="same" onclick="set('same')">Same die<kbd>S</kbd></button><button class="diff" onclick="set('different')">Different<kbd>D</kbd></button>
+   <button onclick="set('unsure')">Unsure<kbd>U</kbd></button><span class="answer">${d ? 'Answer <b class="' + d + '">' + d + '</b>' : 'Not decided'}</span></div>`;
 }
 function set(v){ dec[pid(DATA.pairs[i])] = v; save(); go(1); }
 function go(s){ i = Math.max(0, Math.min(DATA.pairs.length - 1, i + s)); render(); }
@@ -130,7 +140,9 @@ def build(pairs, cache_dir, out_dir, study, labels=None, prior=None, size=420, u
                       "why": html.escape(str(kind)) if isinstance(kind, str) else "",
                       "img_a": "img/%s_a.jpg" % base, "img_b": "img/%s_b.jpg" % base, "img_diff": "img/%s_d.jpg" % base})
     data = {"study": study, "pairs": items, "prior": prior or {}}
-    page = PAGE.replace("__DATA__", json.dumps(data).replace("</", "<\\/"))
+    fonts = "../" + style.copy_fonts(os.path.dirname(os.path.abspath(out_dir)))
+    page = (PAGE.replace("__FONTS__", style.font_faces(fonts)).replace("__CSS__", style.css())
+            .replace("__DATA__", json.dumps(data).replace("</", "<\\/")))
     with open(os.path.join(out_dir, "index.html"), "w", encoding="utf-8") as f:
         f.write(page)
     return os.path.join(out_dir, "index.html")
@@ -187,12 +199,12 @@ def impact_queue(pairs, die_of, p_col="p", n=300, band=(0.05, 0.95)):
     same = (da == db).values
     # splits: the weakest link inside each die; answering 'different' splits it, so the chance of a change is 1 - p
     inside = q[same].assign(_die=da[same]).sort_values(p_col).groupby("_die").head(1).drop(columns="_die")
-    inside["why"] = "weakest link inside a die"
+    inside["why"] = "Weakest link of a die"
     inside["priority"] = 1 - inside[p_col]
     # merges: one question per pair of dies, about their best-matching coins; 'same' merges, chance of a change = p
     cross = q[~same].copy()
     cross["_dd"] = [tuple(sorted((str(x), str(y)))) for x, y in zip(da[~same], db[~same])]
     cross = cross.sort_values(p_col, ascending=False).groupby("_dd").head(1).drop(columns="_dd")
-    cross["why"] = "possible merge of two dies"
+    cross["why"] = "Are these two dies one?"
     cross["priority"] = cross[p_col]
     return pd.concat([inside, cross]).sort_values("priority", ascending=False).head(n)

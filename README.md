@@ -1,139 +1,118 @@
 # diestudy
 
-Computer-assisted die studies for hand-struck coins. Give it photographs of the coins of an issue; it proposes which
-coins share an obverse or reverse die, asks you about the doubtful links one die at a time, and estimates how many
-dies the issue used, with intervals that include the doubt about individual links. It runs on your own computer and
-sends nothing anywhere.
+![The review page of diestudy, asking whether two distaters of Maroneia share an obverse die](https://raw.githubusercontent.com/pberlizov/diestudy/v0.4.0/docs/img/review.png)
 
-Built for numismatists: every link can be checked on screen, every answer you give overrides the model, and the
-results come out as a die table, die plates, a die-link chart, an Excel workbook and Nomisma linked data.
-
-## Use
-
-    diestudy study my_photos/ my_study/
-
-reads the folder (one subfolder per type; file names ending in `_obv` or `_rev`, or photographs showing both sides),
-scores every pair of coins of a type and side, writes the report and opens the review in your browser. The
-[tutorial](docs/TUTORIAL.md) walks through a first study.
+diestudy finds the dies of hand-struck coins in a folder of photographs, on your own computer. It groups the coins
+struck by the same obverse or reverse die and puts each doubtful link to you as a question. Then it estimates how many
+dies struck the issue, and it counts the links still in doubt. Every answer you give overrides the
+model, and no photograph leaves your computer.
 
 ## Install
 
-    python -m venv dies
-    dies/bin/pip install "diestudy[deep]"
-    dies/bin/diestudy weights fetch
+Installing diestudy takes three commands in a terminal window, which is Terminal on a Mac and PowerShell on Windows.
+First install uv, a small program that installs Python tools.
 
-The `[deep]` part installs PyTorch and timm for the XFeat matcher (bundled), which clearly improves the link
-probabilities, and for the die embedding and the aligned-pair networks (`--net`). `diestudy weights fetch` downloads
-their trained weights (131 MB) and checks each against its checksum; diestudy/models/MODEL_CARD.md says what they
-learned from. Without them the tool still works. From a copy of this repository: `pip install -e ".[deep]"`.
+```
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+On a Windows computer, type the following command in PowerShell to install uv.
+
+```
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+```
+
+Close the terminal window and open a new one before you type the next two commands.
+
+```
+uv tool install --python 3.12 "diestudy[deep] @ https://github.com/pberlizov/diestudy/releases/download/v0.4.0/diestudy-0.4.0-py3-none-any.whl"
+diestudy weights fetch
+```
+
+The first of these commands installs diestudy with PyTorch, and the second downloads the trained networks (131 MB)
+and checks each file against its checksum.
+
+## Start
+
+Put the photographs in one folder and end each file name with the side of the coin, as in `BM_1897.1_obv.jpg`. A
+photograph with both sides of a coin needs no ending. Then type `diestudy study` with the name
+of the folder.
+
+```
+diestudy study Maroneia
+```
+
+The tool compares every pair of coins of a type and side. When it finishes, the review opens in your browser and the
+report waits in the new folder `Maroneia_study`. The [guide](https://github.com/pberlizov/diestudy/blob/v0.4.0/docs/GUIDE.md) covers each step of a first study, with
+the options for catalogue plates and photocopies.
 
 ## Review
 
-Each question is about dies: are these two dies one, or is this die really one? The page shows every coin of both
-dies, then the two coins in question aligned, with an overlay slider, flicker and a difference view in which a red
-box marks the area of strongest disagreement. Keys: S same die, D different, U unsure, X or Y coin unreadable, Z undo.
-The dies re-form after every answer, and the answers are saved as you go. Stop at any time and come back with
-`diestudy review my_study/`; rebuild the results with `diestudy run my_study/manifest.csv my_study/ --decisions
-my_study/decisions.json`. Several reviewers can merge their answers with `diestudy merge-decisions`.
+![The Place tab, ranking the dies found so far for one coin](https://raw.githubusercontent.com/pberlizov/diestudy/v0.4.0/docs/img/place.png)
 
-The Place view is the review the study measured: each coin in turn, with the dies found so far ranked for it. You
-answer same die or not down the list until the coin is placed, or the view says no likely die is left and you start
-a new one. A candidate die is ranked by how closely the coin matches its coins and by the coins both resemble; above
-250 coins of a type and side, with `--net`, the die embedding also brings forward coins the coarse screen missed.
-Answers are saved as decisions like the others.
-
-## Archive
-
-`diestudy identify ARCHIVE.csv NEW.csv OUT/` matches new coins to the known dies of a labelled archive, such as
-Schaefer's archive in the RRDP. ARCHIVE.csv gives each coin's image and die with its side and type; NEW.csv gives
-the same without the die. Each new coin is compared with the archive's coins of its type and side, and identify.csv
-ranks the known dies by their best-matching coin. A coin whose best die has p below 0.5 is reported as a new die. The
-page in OUT/review shows each new coin aligned to the best coin of each proposed die, for a numismatist to confirm.
-
-## Outputs
-
-| file | content |
-|---|---|
-| report.html | dies and Esty estimates with intervals, how far to trust them, image quality, links to the rest |
-| plates.html | every die with its coins side by side, weakest links marked, ready to print |
-| chart_TYPE.svg | obverse-reverse die-link chart |
-| study.xlsx | dies, die list, estimates, image quality and doubtful pairs in one workbook |
-| dies.csv | coin, side, die, the weakest link inside its die |
-| estimates.csv | coins, dies seen, singletons, coverage, Esty 2011 estimate, intervals, coinage size range |
-| nomisma.ttl | die links in the Nomisma model used by the Roman Republican Die Project |
-| conflicts.csv | three-way contradictions (a links b, b links c, a and c far apart): duplicates, bad photos or mislabels |
-| pairs.csv, quality.csv | every scored pair with its features and probability; image quality per photograph |
-
-## Method
-
-1. Finds the coin, crops it to a fixed size, flattens the background and equalises contrast. Catalogue plates and
-   photocopies (`--prints`) are taken as cut out, with printing dots smoothed away.
-2. Aligns each pair of coins of a type and side: RootSIFT and XFeat correspondences, and a rotation, scale and shift
-   search on a band-pass image that keeps the design and drops wear; each alignment is tested by point matching.
-3. Measures the agreement of fine detail on the aligned pair and turns it into a link probability with a model fitted
-   on labelled die studies and checked on issues it never saw. Pairs of two photographs use a model fitted on museum
-   photographs; pairs with a plate or photocopy use one fitted on archive plates.
-4. Groups the coins into dies and applies your decisions: a confirmed link merges two dies, a rejected one keeps them
-   apart, an unreadable coin leaves the count.
-5. Estimates the original number of dies with Esty's 2011 formula, D = n d / (n - d), and an interval under his
-   geometric model widened by resampling the doubtful links.
-
-Whole coinages (more than 250 specimens of one type and side) are first screened by a coarse alignment of every pair
-on 64-pixel images; each coin keeps its 80 best candidates for full scoring.
+Each question in the review shows two coins aligned on each other. An overlay slider and a difference view help to
+compare them. You answer S for the same die or D for different dies, and the dies re-form after every answer. The Place
+tab takes the coins one at a time and ranks the dies found so far for each coin. The figures below count the
+decisions this tab asks for.
 
 ## Results
 
-All numbers come from issues the models never saw, each against a bar written down before the run. Decisions are the
-questions an expert answers in the Place view to put every coin into its die.
+![The report of a study of 139 distaters of Maroneia, which gives its die counts above the chart of its die links](https://raw.githubusercontent.com/pberlizov/diestudy/v0.4.0/docs/img/report.png)
+
+Each study writes a report with the die counts and their estimates, and die plates ready to print. The die-link chart
+of each type is a vector file for a publication, and an Excel workbook keeps the whole study in one place.
+
+![The die plates of the same study, which set the coins of each die side by side in one row](https://raw.githubusercontent.com/pberlizov/diestudy/v0.4.0/docs/img/plates.png)
+
+## Accuracy
+
+Each figure counts coins the models did not see in training, against a bar written down before the run. A decision is
+one question an expert answers in the Place tab to put a coin into its die.
 
 | test | result |
 |---|---|
-| Schaefer's archive, 62,910 coin sides, every pair within a type | true die-mates ranked above false pairs 98.9 % (obverse) and 97.7 % (reverse) of the time |
-| Expert decisions to sort the archive's 492 fully scored groups (19,084 sides) | 318,871 in Mayer's manual sweep (each coin against every die found so far), 35,834 with the first guided review, 22,689 with the ranked review |
-| Whole coinages: 50 of the archive's 58 groups above 250 sides (37,588 sides; the other 8 served development) | 436,305 decisions on pass 1's 80-candidate shortlist alone, 80,134 with the whole-coinage ranking: completion, embedding picks and tie order (82 % fewer) |
-| Greek silver, Corpus Nummorum, 30 groups on mints the model never saw | 62,390 decisions with plain image matching, 36,734 with ours (41 % fewer) |
-| Greek bronze, Corpus Nummorum, 39 groups, no bronze labels in training | 7,443 decisions with plain image matching, 4,604 with ours (38 % fewer) |
-| 8,230 museum photographs placed into Schaefer's dies | right die first for 89 %; 98 % right when the tool is confident |
-| Celtic staters of the Riedones, no Celtic labels | die groups agree with the expert's at 0.98, 0.99 and 0.92 (Fowlkes-Mallows) |
-| Cestianus denarii, RRC 409/2, 712 coins | 707 coins land in machine dies led by their own expert die |
+| Schaefer's archive of Roman Republican dies (62,910 coin sides) | a true die-mate outranks a pair of different dies 98.9 % of the time on obverses and 97.7 % on reverses |
+| decisions to sort 492 groups of the archive (19,084 sides) | 22,689 with the ranked review, against 318,871 for a manual sweep that compares each coin with every die found so far |
+| decisions to sort 50 whole coinages of the archive above 250 sides each (37,588 sides) | 63,627 with the whole-coinage ranking, against 436,305 with the first shortlist alone (85 % fewer) |
+| Greek silver of Corpus Nummorum, 30 groups of mints the model did not see | 36,734 decisions, against 62,390 with plain image matching (41 % fewer) |
+| Greek bronze of Corpus Nummorum, 39 groups with no bronze in training | 4,604 decisions, against 7,443 with plain image matching (38 % fewer) |
+| 8,230 museum photographs matched to the dies of Schaefer's archive | the right die first for 89 % of photographs, and 98 % right when the tool is confident |
+| Celtic staters of the Riedones, with no Celtic coins in training | die groups agree with the expert's at 0.98, 0.99 and 0.92 (Fowlkes-Mallows) |
+| Cestianus denarii, RRC 409/2 (712 coins) | 707 coins land in a machine die led by their own expert die |
+| Juillac hoard (ACCADIL), 8 sets of Roman reverses | equal to the published scores or better on all 8 sets |
+| simulated review of test groups of the Roman Republican Die Project | 100 answers per group bring the die groups to 0.98 agreement with the expert's (BCubed F1) |
 
-The earlier figures below come from the first release (November 2026, before the archive network).
-
-- Juillac (ACCADIL, museum photographs of Roman reverses): matches or beats the published scores on all eight sets.
-- Roman Republican Die Project, photocopied archive plates: on 40 issues used once for testing, pairs ranked at ROC
-  AUC 0.92 (obverse) and 0.90 (reverse). Adding XFeat raised it to 0.95 and 0.93 on development issues. The opt-in
-  aligned-pair network (`--net`) ranked 34 untouched groups at 0.96 on each side. The released networks were
-  retrained on the whole archive (diestudy/models/MODEL_CARD.md).
-- Review: in simulation, 100 answers per issue of 50 coins brought die grouping to 0.98 (BCubed F1). Checking every
-  pair of those coins by eye means 1,225 comparisons.
-- Unreviewed die counts are a first draft: on the test issues the median Esty error was 29% (obverse), because a few
-  missed links split dies and the formula magnifies that.
-- Whole coinages: the coarse screen of all 3.5 million pairs of a 2,661-coin issue took less than 40 minutes on a
-  16-core server and kept a true die-mate for 97% of coins.
+Version 0.4.0 adds two steps to the whole-coinage ranking, each measured on the 50 coinages before its adoption. A
+die's score now includes the mean similarity of the coin to its members, which took 80,134 decisions to 72,902.
+The reverse ranking then shows first the dies already seen with the coin's obverse die, which took them to 63,627.
 
 ## Limits
 
-- The shipped models were fitted on Roman coins: photocopied plates of the RRDP and museum photographs of the Juillac
-  set. On other material, give the dies of some coins in a `die` column: with 20 labelled pairs or more the tool fits
-  a model on your own coins and checks it on held-out types.
-- Two photographs of one coin (a resale) look like a die link; the review shows them for a decision.
-- Coins struck per die are not known for most coinages; coinage size is reported for a range you choose.
+* The networks learned Roman Republican denarii in photocopies, and the photo link models learned Roman reverses
+  in museum photographs.
+* On other material, give the dies of some coins in a `die` column of the manifest. With 20 labelled pairs or more,
+  the tool fits a link model on your own coins and checks it on types it leaves out.
+* Two photographs of one coin look like a die link, and the review asks you to decide on them.
+* The output of one die is unknown for most coinages, so the report gives the size of the coinage for a range of
+  outputs you choose.
 
-## Release
+## Licence
 
-Apache License 2.0 (LICENSE). The trained weights are released with the code: the die embedding and the
-aligned-pair networks learned from the RRDP archive's photocopies, which the ANS licenses for research use without
-redistribution, and a Greek link model fitted on features of Corpus Nummorum pairs, whose images carry per-image
-rights. No image is distributed. diestudy/models/MODEL_CARD.md lists every model, what it learned from, how it was
-checked and the terms of its training images.
-
-## Thanks
-
-Emanuel Mayer and Frédérique Duyrat of DIEGEST, Ashmolean Museum, University of Oxford, for guidance on how die-study
-tools should be measured. Prof. Eurydice Georganteli, HAA 174, Harvard.
+diestudy and its trained weights are free to use with the Apache License 2.0. The [model
+card](https://github.com/pberlizov/diestudy/blob/v0.4.0/diestudy/models/MODEL_CARD.md) lists what each model learned and the terms of its training images. The package
+itself contains no coin photographs. The [method](https://github.com/pberlizov/diestudy/blob/v0.4.0/docs/METHOD.md) describes each step in detail for a technical
+reader.
 
 ## Credits
 
-XFeat (Potje et al., CVPR 2024) is bundled under the Apache License 2.0 (diestudy/xfeat/LICENSE). The test data are
-the Roman Republican Die Project of the American Numismatic Society, read through Nomisma, and the Juillac set of the
-ACCADIL project (Labedan et al. 2025).
+Emanuel Mayer and Frédérique Duyrat of DIEGEST at the Ashmolean Museum in Oxford guided the way die-study tools are
+measured here. The work began in Prof. Eurydice Georganteli's course HAA 174 at Harvard.
+
+XFeat (Potje et al., CVPR 2024) is part of the package with its own Apache License 2.0, and the review page uses IBM
+Plex with its SIL Open Font License. The tests use the Roman Republican Die Project of the American Numismatic Society
+through Nomisma, with the Juillac set of the ACCADIL project (Labedan et al. 2025) and Corpus Nummorum.
+
+The screenshots show photographs of distaters of Maroneia published by Corpus Nummorum. Their photographers and the
+collections that own the coins are named in [the image credits](https://github.com/pberlizov/diestudy/blob/v0.4.0/docs/img/CREDITS.md).
+
+Cite diestudy with the file CITATION.cff, which GitHub turns into a reference with the button Cite this repository.

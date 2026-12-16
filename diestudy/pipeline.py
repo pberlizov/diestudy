@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 from . import (__version__, batch, calibrate, candidates, cluster, duplicates, estimate, evaluate, export, network,
-               placement, plots, ranking, review)
+               placement, plots, ranking, review, style)
 
 
 def load_manifest(path):
@@ -23,16 +23,16 @@ def load_manifest(path):
     need = {"image", "coin", "side"}
     missing = need - set(m.columns)
     if missing:
-        raise ValueError("manifest lacks columns: %s" % sorted(missing))
+        raise ValueError("The manifest needs the columns image, coin and side. Missing: %s" % ", ".join(sorted(missing)))
     bad = set(m.side) - {"obv", "rev"}
     if bad:
-        raise ValueError("side must be obv or rev, found %s" % sorted(bad))
+        raise ValueError("The side column takes obv or rev. Found: %s" % ", ".join(map(str, sorted(bad, key=str))))
     if "type" not in m:
         m["type"] = "all"
     if "label" not in m:
         m["label"] = m.coin.astype(str)
     if m.duplicated(["coin", "side"]).any():
-        raise ValueError("a coin side appears twice in the manifest: %s" % m[m.duplicated(["coin", "side"])].coin.tolist()[:5])
+        raise ValueError("Each coin side may appear once in the manifest. Repeated: %s" % ", ".join(map(str, m[m.duplicated(["coin", "side"])].coin.tolist()[:5])))
     return m
 
 
@@ -124,18 +124,18 @@ def run(manifest, out, cache=None, jobs=1, link_model=None, dup_model=None, deci
     if xfeat is None:
         xfeat = deep.available() and (not link_model or calibrate.LinkModel.load(link_model).needs_xfeat())
     elif xfeat and not deep.available():
-        raise ValueError("XFeat features need torch: pip install \"diestudy[xfeat]\", or run without XFeat")
+        raise ValueError("XFeat needs torch. Install it with pip install \"diestudy[xfeat]\", or add --no-xfeat.")
     if link_model and calibrate.LinkModel.load(link_model).needs_xfeat() and not xfeat:
-        raise ValueError("the link model %s uses XFeat features, which need torch" % link_model)
+        raise ValueError("The link model %s uses XFeat, which needs torch. Install it with pip install \"diestudy[xfeat]\"." % link_model)
     if link_model and calibrate.LinkModel.load(link_model).needs_net() and not net:
-        raise ValueError("the link model %s reads the aligned-pair network: run with net (--net)" % link_model)
+        raise ValueError("The link model %s uses the aligned-pair networks. Add --net." % link_model)
     if net:
         from . import verify
         if not verify.available():
-            raise ValueError("the aligned-pair network needs torch and the files listed in %s"
+            raise ValueError("The networks need torch and their weights. Run diestudy weights fetch, then check %s."
                              % os.path.join(verify.net_dir(), "nets.json"))
         if not xfeat:
-            raise ValueError("the network's print model also reads XFeat features: run without --no-xfeat")
+            raise ValueError("The networks also use XFeat. Remove --no-xfeat.")
     if xfeat:
         deep.prepare_all(m.key.tolist(), cache, n_jobs=jobs)
 
@@ -157,7 +157,7 @@ def run(manifest, out, cache=None, jobs=1, link_model=None, dup_model=None, deci
         all_pairs += prs + plan["picks"]
         group_of.update({p: (typ, side) for p in prs + plan["picks"]})
     if not all_pairs:
-        raise ValueError("no pairs to compare: every type and side has a single coin")
+        raise ValueError("Nothing to compare. Every type and side in the manifest has one coin.")
     timing["prepare_and_shortlist"] = round(time.time() - t0, 1)
     # pair scores depend only on the two images and the scorer: a rerun (with decisions, or with coins added) reuses
     # those of the previous run in this folder and scores only the new pairs
@@ -202,9 +202,9 @@ def run(manifest, out, cache=None, jobs=1, link_model=None, dup_model=None, deci
             sel = pairs.pair_profile == k
             if sel.any():
                 pairs.loc[sel, "p"] = lm.predict(pairs[sel])
-        model_note = ("link model %s" % link_model if link_model else
-                      "shipped models (photo and print%s%s)" % (", with XFeat" if xfeat else "",
-                                                                "; every pair with the archive networks" if net else ""))
+        model_note = ("the link model %s" % os.path.basename(link_model) if link_model else
+                      "the photo and print link models%s%s" % (" with XFeat" if xfeat else "",
+                                                             " and the archive networks" if net else ""))
         if lab_mask.any():
             y = [die_of[a] == die_of[b] for a, b in zip(pairs.key_a[lab_mask], pairs.key_b[lab_mask])]
             label_check = evaluate.pair_metrics(y, pairs.p[lab_mask])
@@ -219,7 +219,7 @@ def run(manifest, out, cache=None, jobs=1, link_model=None, dup_model=None, deci
         label_check = evaluate.pair_metrics(y, oof)
         lm.save(os.path.join(out, "link_model.json"))
         models = {"photo": lm, "print": lm}
-        model_note = "fitted on this study's own labels (%d labelled coins), checked out-of-fold by type" % len(die_of)
+        model_note = "a link model fitted on this study's %d labelled coins and checked by type" % len(die_of)
 
     def setting_for(keys_in_group):
         """Clustering setting for a group: the user's, else the one stored with the model that scores it."""
@@ -268,7 +268,7 @@ def run(manifest, out, cache=None, jobs=1, link_model=None, dup_model=None, deci
         sp = list(zip(sub.key_a, sub.key_b))
         for r in g[g.key.isin(unread)].itertuples(index=False):
             coin_rows.append({"coin": r.coin, "side": side, "type": typ, "die": "unreadable", "key": r.key,
-                              "label": r.label, "p_min": np.nan, "truth": die_of.get(r.key, ""), "reviewed": True,
+                              "label": r.label, "p_min": np.nan, "p_best": np.nan, "truth": die_of.get(r.key, ""), "reviewed": True,
                               "url": str(getattr(r, "url", "") or "")})
         if not ks:
             continue
@@ -280,23 +280,26 @@ def run(manifest, out, cache=None, jobs=1, link_model=None, dup_model=None, deci
         p_of = {frozenset(x): v for x, v in zip(sp, sub.p_final.values)}
         for r in g[~g.key.isin(unread)].itertuples(index=False):
             same = [k for k in ks if lab[k] == lab[r.key] and k != r.key]
-            pmin = min((p_of.get(frozenset((r.key, k)), 0.0) for k in same), default=np.nan)
+            links = [p_of.get(frozenset((r.key, k)), 0.0) for k in same]
+            pmin, pbest = (min(links), max(links)) if links else (np.nan, np.nan)
             coin_rows.append({"coin": r.coin, "side": side, "type": typ,
                               "die": "%s %s%d" % (typ, "O" if side == "obv" else "R", lab[r.key]),
-                              "key": r.key, "label": r.label, "p_min": pmin,
+                              "key": r.key, "label": r.label, "p_min": pmin, "p_best": pbest,
                               "truth": die_of.get(r.key, ""), "reviewed": any(frozenset((r.key, k)) in {frozenset(x) for x in dec} for k in same),
                               "url": str(getattr(r, "url", "") or "")})
         e = estimate.estimate([lab[k] for k in ks], k=k_shape)
         side_name = "obverse" if side == "obv" else "reverse"
         figures.append(("%s, %s" % (typ, side_name),
-                        plots.accumulation([lab[k] for k in ks], e["D_esty2011"], "dies seen, %s %s" % (typ, side_name)),
-                        plots.coins_per_die([lab[k] for k in ks], e["D_esty2011"], "coins per die, %s %s" % (typ, side_name))))
+                        plots.accumulation([lab[k] for k in ks], e["D_esty2011"], "Dies seen as coins are added"),
+                        plots.coins_per_die([lab[k] for k in ks], e["D_esty2011"], "Coins per die")))
         unc = estimate.estimate_with_link_uncertainty(sample_labels(ks, sp, sub.p.values, draws, t_g, lk_g, rng,
                                                                     decisions=gdec), k=k_shape) if len(sp) else {}
         row = {"type": typ, "side": side, **e, **{"Dlink_" + k: v for k, v in unc.items()},
                "doubtful": int(((sub.p_final > 0.05) & (sub.p_final < 0.95)).sum())}
-        lo = unc.get("D_lo", e["D_lo"])
-        hi = unc.get("D_hi", e["D_hi"])
+        # the report and the coinage range use the Esty interval of these dies. The Dlink_ columns resolve each doubtful
+        # pair by an independent draw; with many doubtful pairs those draws ignore transitivity and merge whole dies (139
+        # Maroneia distaters: 59 dies seen, Dlink median 22), so they stay in estimates.csv for reference only
+        lo, hi = e["D_lo"], e["D_hi"]
         row.update(estimate.coinage_size(e["D_esty2011"], lo, hi, coins_per_die))
         if ks and all(k in die_of for k in ks):
             row.update({"truth_" + k: v for k, v in evaluate.cluster_metrics({k: die_of[k] for k in ks}, lab).items()})
@@ -319,7 +322,7 @@ def run(manifest, out, cache=None, jobs=1, link_model=None, dup_model=None, deci
         o = g[g.side == "obv"].set_index("coin").die
         rv = g[g.side == "rev"].set_index("coin").die
         G = network.link_graph([(c, o.get(c), rv.get(c)) for c in sorted(set(o.index) | set(rv.index))])
-        open(os.path.join(out, "chart_%s.svg" % _safe(typ)), "w").write(network.svg(G, "Die links: %s" % typ))
+        open(os.path.join(out, "chart_%s.svg" % _safe(typ)), "w").write(network.svg(G, str(typ)))
         charts[typ] = network.summary(G)
 
     dups = pd.DataFrame()
@@ -338,7 +341,9 @@ def run(manifest, out, cache=None, jobs=1, link_model=None, dup_model=None, deci
     open(os.path.join(out, "nomisma.ttl"), "w").write(
         export.nomisma_turtle(known, die_base=(uri_base or "https://example.org/%s" % _safe(study)).rstrip("/") + "/die",
                               dataset_uri=(uri_base or "https://example.org/%s" % _safe(study)).rstrip("/")))
-    run_info = {"study": study, "version": __version__, "time": datetime.datetime.utcnow().isoformat() + "Z",
+    now = datetime.datetime.now(datetime.timezone.utc)
+    run_info = {"study": study, "version": __version__, "time": now.strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
+                "cache": os.path.abspath(cache),
                 "model": model_note, "clustering": settings_used, "xfeat": bool(xfeat), "net": bool(net),
                 "coins_per_die": coins_per_die,
                 "k_shape": k_shape, "images": int(len(m)), "pairs_scored": int(len(picks_all)), "prep_errors": errors,
@@ -353,7 +358,7 @@ def run(manifest, out, cache=None, jobs=1, link_model=None, dup_model=None, deci
     json.dump(run_info, open(os.path.join(out, "run.json"), "w"), indent=1, default=str)
     # pairs.csv and run.json now hold every score: the next run reuses them, so the chunk files can go
     shutil.rmtree(os.path.join(out, "partial_scores"), ignore_errors=True)
-    _report(out, study, est, q, run_info, figures)
+    _report(out, study, est, q, run_info, figures, known)
     return run_info
 
 
@@ -363,66 +368,114 @@ def _safe(s):
 
 def _trust(info, est):
     """Plain statements of how far the numbers can be trusted, for the report."""
-    out = []
+    out = ["Link probabilities use %s." % info.get("model", "the link models")]
     checks = {k: v for k, v in (info.get("model_check") or {}).items() if v}
     for kind, held in sorted(checks.items()):
-        parts = ["%s ROC AUC %.2f" % ("obverse" if s == "obv" else "reverse", v["roc_auc"]) for s, v in sorted(held.items())]
-        out.append("The %s link model, tested on issues it was not fitted on, ranks true die links above false pairs "
-                   "with %s." % (kind, " and ".join(parts)))
+        parts = ["in %.0f %% of %s comparisons" % (100 * v["roc_auc"], "obverse" if s == "obv" else "reverse")
+                 for s, v in sorted(held.items())]
+        out.append("On issues left out of its fit, the %s link model placed a true die link above an unlinked pair %s."
+                   % (kind, " and ".join(parts)))
     lc = info.get("label_check") or {}
     if "roc_auc" in lc:
-        out.append("On the coins whose dies you gave, it reaches ROC AUC %.2f over %d pairs (%d links)." % (
-            lc["roc_auc"], lc["pairs"], lc["links"]))
+        out.append("On the coins whose dies you gave, it placed a true link above an unlinked pair in %.0f %% of "
+                   "comparisons (%d pairs with %d links)." % (100 * lc["roc_auc"], lc["pairs"], lc["links"]))
     doubt = int(est["doubtful"].sum()) if "doubtful" in est else 0
     decided = int(info.get("decisions", 0))
     if doubt:
-        out.append("%d pairs remain doubtful (link probability between 0.05 and 0.95) and %d have been decided by a "
-                   "reviewer." % (doubt, decided))
-        out.append("Until the doubtful links are reviewed, treat the die counts as a first draft: a few missed links "
-                   "split dies, and Esty's formula magnifies that. In tests on 50-coin issues, about 100 answers "
-                   "brought die grouping to 0.98 (BCubed F1).")
+        out.append("%d pairs remain in doubt, with a link probability between 0.05 and 0.95, and reviewers have decided "
+                   "%d." % (doubt, decided))
+        out.append("Treat the die counts as a first draft until the doubtful links are reviewed, because a few missed "
+                   "links split dies and Esty's formula enlarges the error. In tests on issues of 50 coins, 100 answers "
+                   "brought the die groups to 98 % agreement with the expert's (BCubed F1).")
     else:
-        out.append("No pair is doubtful (every link probability is below 0.05 or above 0.95)%s. A link the model "
-                   "scores near zero can still be a true one on a worn or badly lit coin: the Dies tab of the review "
-                   "compares any two coins you want to check." % (
-                       "; %d pairs were decided by a reviewer" % decided if decided else ""))
+        out.append("Every link probability is below 0.05 or above 0.95, and no pair is left in doubt.%s" % (
+            " Reviewers have decided %d pairs." % decided if decided else ""))
+        out.append("A worn or badly lit coin can still score near zero against its die-mates. The Dies tab of the "
+                   "review compares any two coins.")
     return "".join("<p>%s</p>" % html.escape(s) for s in out)
 
 
-def _report(out, study, est, q, info, figures=()):
-    def fmt(v):
-        return "%.0f" % v if isinstance(v, (int, float, np.floating)) and np.isfinite(v) else "-"
+FILES = (("plates.html", "Every die with its coins, ready to print"),
+         ("chart_TYPE.svg", "The die-link chart of each type"),
+         ("study.xlsx", "Dies, estimates and doubtful pairs in one workbook"),
+         ("dies.csv", "Each coin's die and its weakest link"),
+         ("estimates.csv", "Die counts and estimates for each type and side"),
+         ("pairs.csv", "Every compared pair with its link probability"),
+         ("conflicts.csv", "Coins whose links contradict each other"),
+         ("quality.csv", "Image measures of each photograph"),
+         ("nomisma.ttl", "The die links as Nomisma linked data"),
+         ("review/index.html", "The review questions as an offline page"))
+
+
+def _report(out, study, est, q, info, figures=(), known=None):
+    def num(v):
+        return "{:,.0f}".format(v) if isinstance(v, (int, float, np.integer, np.floating)) and np.isfinite(v) else ""
+
+    def side_name(s):
+        return "Obverse" if s == "obv" else "Reverse"
     rows = []
     for r in est.itertuples(index=False):
-        rows.append("<tr><td>%s</td><td>%s</td><td>%d</td><td>%d</td><td>%d</td><td>%.2f</td><td>%s</td><td>%s-%s</td>"
-                    "<td>%s-%s</td><td>%s</td><td>%d</td></tr>" % (
-                        html.escape(str(r.type)), "obverse" if r.side == "obv" else "reverse", r.n, r.d, r.d1,
-                        r.coverage, fmt(r.D_esty2011), fmt(getattr(r, "Dlink_D_lo", r.D_lo)),
-                        fmt(getattr(r, "Dlink_D_hi", r.D_hi)), fmt(r.coins_low), fmt(r.coins_high),
-                        fmt(getattr(r, "new_dies_if_doubled", float("nan"))),
-                        int(getattr(r, "doubtful", 0))))
-    flags = q["flags"].fillna("").replace("", "none").value_counts().to_dict()
+        lo, hi = r.D_lo, r.D_hi
+        rows.append("<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td><b>%s</b></td><td>%s to %s</td>"
+                    "<td>%s to %s</td><td>%s</td></tr>" % (
+                        html.escape(str(r.type)), side_name(r.side), num(r.n), num(r.d), num(r.D_esty2011), num(lo),
+                        num(hi), num(r.coins_low), num(r.coins_high), num(int(getattr(r, "doubtful", 0)))))
+    n_coins = int(known.coin.nunique()) if known is not None and len(known) else int(info.get("images", 0))
+    stats = (("Coins", n_coins), ("Dies seen", int(est.d.sum()) if len(est) else 0),
+             ("Doubtful links", int(est.doubtful.sum()) if "doubtful" in est else 0),
+             ("Decisions", int(info.get("decisions", 0))))
+    charts = []
+    for t in info.get("charts") or {}:
+        path = os.path.join(out, "chart_%s.svg" % _safe(t))
+        if os.path.exists(path):
+            with open(path, encoding="utf-8") as f:
+                charts.append('<div class="chart">%s</div>' % f.read())
+    plates = []
+    if known is not None and len(known):
+        for (typ, sd), g in known.groupby(["type", "side"], sort=True):
+            dies = g.groupby("die").key.apply(list).sort_values(key=lambda s: -s.str.len()).head(4)
+            cells = "".join('<div class="pdie"><div class="mute">%s, %d coin%s</div><div class="prow">%s</div></div>' % (
+                html.escape(str(d).split()[-1]), len(ks), "" if len(ks) == 1 else "s",
+                "".join('<img class="coin" src="plates/%s.jpg" alt="">' % html.escape(k) for k in ks[:10]))
+                for d, ks in dies.items())
+            plates.append("<h3>%s, %s</h3>%s" % (html.escape(str(typ)), side_name(sd).lower(), cells))
+    figs = "".join('<h3>%s</h3><div class="figs">%s%s</div>' % (html.escape(t), a, b) for t, a, b in figures)
+    flagged = int((q["flags"].fillna("") != "").sum()) if "flags" in q else 0
+    files = "".join("<tr><td><code>%s</code></td><td>%s</td></tr>" % (
+        '<a href="%s">%s</a>' % (f, f) if f.endswith(".html") else f, d) for f, d in FILES)
+    fonts = style.copy_fonts(out)
     page = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Die study report</title><style>body{font:15px/1.45 system-ui,sans-serif;max-width:1000px;margin:24px auto;padding:0 16px;background:#fafaf7;color:#1d1d1b}
-@media (prefers-color-scheme: dark){body{background:#161616;color:#eee}} table{border-collapse:collapse;width:100%%;font-size:14px}
-th,td{border-bottom:1px solid #ccc;padding:5px 8px;text-align:right} th:first-child,td:first-child,th:nth-child(2),td:nth-child(2){text-align:left}
-.mut{color:#888} a{color:#3a6ea5} code{background:rgba(127,127,127,.15);padding:1px 4px;border-radius:3px}</style></head><body>
-<h1>%s</h1><p class="mut">diestudy %s &middot; %s &middot; %d images &middot; %d pairs scored &middot; %s</p>
-<h2>Dies and coinage size</h2><table><tr><th>Type</th><th>Side</th><th>Coins</th><th>Dies seen</th><th>Seen once</th><th>Coverage</th>
-<th>Dies, Esty 2011</th><th>95%% interval</th><th>Coins struck (%s-%s per die)</th><th>New dies if the sample doubled</th><th>Doubtful links</th></tr>%s</table>
-<p class="mut">The interval includes doubt about individual links: doubtful pairs were resolved at random %d times by their link probability and the study recounted.</p>
-<h2>How far to trust these numbers</h2>%s
-<h2>Check and finish</h2><ul><li>Review: <code>diestudy review %s</code> opens the live review (the dies re-form after every answer; the Dies tab compares any two coins). The offline page <a href="review/index.html">review/index.html</a> holds %d questions. Rerun with <code>--decisions decisions.json</code> to rebuild these results.</li>
-<li><a href="plates.html">Die plates</a></li>%s<li>conflicts.csv: three-way contradictions worth a look</li><li>Data: study.xlsx (dies, estimates, image quality, doubtful pairs), dies.csv, pairs.csv, estimates.csv, quality.csv, nomisma.ttl</li></ul>
-<h2>Image quality</h2><p>%s</p>
-<h2>How complete is the sample</h2><p class="mut">Left: dies seen as coins are added in random order; a curve still climbing
-means many dies are unseen. Right: dies seen once, twice and so on, against Esty's geometric model.</p>__FIGURES__</body></html>""" % (
-        html.escape(study), info["version"], info["time"][:16], info["images"], info["pairs_scored"], html.escape(info["model"]),
-        info["coins_per_die"][0], info["coins_per_die"][1], "".join(rows), 30, _trust(info, est), html.escape(out),
-        info["review_queue"],
-        "".join('<li><a href="chart_%s.svg">Die-link chart: %s</a></li>' % (_safe(t), html.escape(str(t))) for t in info["charts"]),
-        html.escape(", ".join("%s: %d" % (k, v) for k, v in flags.items())))
-    figs = "".join('<h3>%s</h3><div style="display:flex;flex-wrap:wrap;gap:12px">%s%s</div>' % (html.escape(t), a, b)
-                   for t, a, b in figures)
-    page = page.replace("__FIGURES__", figs)
-    open(os.path.join(out, "report.html"), "w", encoding="utf-8").write(page)
+<title>%s</title><style>%s%s
+main{max-width:1120px;margin:0 auto;padding:48px 28px 80px}
+.kicker{font-size:12px;letter-spacing:.09em;text-transform:uppercase;color:var(--mute);margin-bottom:10px}
+h1{font-size:34px}
+.meta{display:flex;flex-wrap:wrap;gap:6px 22px;color:var(--mute);font-size:13px;margin-top:10px}
+.chart{overflow-x:auto;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);margin:8px 0 18px}
+.chart svg{display:block}
+.pdie{margin:10px 0 16px} .pdie .mute{font-size:12px;margin-bottom:6px}
+.prow{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:6px;max-width:900px}
+.figs{display:flex;flex-wrap:wrap;gap:24px} .figs svg{max-width:100%%;height:auto}
+td code{font-size:13px}
+</style></head><body><main>
+<div class="kicker">Die study</div><h1>%s</h1>
+<div class="meta"><span>%s photographs</span><span>%s pairs compared</span><span>diestudy %s</span><span>%s</span></div>
+<div class="stats">%s</div>
+<h2>Dies</h2><table><tr><th>Type</th><th>Side</th><th>Coins</th><th>Dies seen</th><th>Estimated dies</th>
+<th>95 %% interval</th><th>Coins struck (%s to %s per die)</th><th>Doubtful links</th></tr>%s</table>
+<p class="mute">Estimated dies follow Esty (2011). The interval covers which coins happen to survive. It leaves out the doubtful links, so review them before you publish the count.</p>
+<h2>Links</h2>%s
+<h2>Plates</h2>%s<p><a href="plates.html">All dies</a></p>
+<h2>Reliability</h2>%s%s
+<p>To check the doubtful links, run <code>diestudy review %s</code>. Your answers rebuild these results.</p>
+<h2>Completeness</h2><p class="mute">A curve that still climbs at the right means many dies are still unseen.</p>%s
+<h2>Files</h2><table>%s</table>
+</main></body></html>""" % (
+        html.escape(study), style.font_faces(fonts), style.css(), html.escape(study), num(info["images"]),
+        num(info["pairs_scored"]), info["version"], info["time"][:10],
+        "".join('<div class="stat"><b>%s</b><span>%s</span></div>' % (num(v), k) for k, v in stats),
+        num(info["coins_per_die"][0]), num(info["coins_per_die"][1]), "".join(rows), "".join(charts) or '<p class="mute">'
+        'Die-link charts need both sides of a coin.</p>', "".join(plates), _trust(info, est),
+        "<p>Image checks flagged %d photographs (quality.csv).</p>" % flagged if flagged else "", html.escape(out),
+        figs, files)
+    with open(os.path.join(out, "report.html"), "w", encoding="utf-8") as f:
+        f.write(page)

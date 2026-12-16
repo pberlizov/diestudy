@@ -3,8 +3,8 @@
 The reference functions below are frozen copies of the research code the registered reads ran (kept in the private
 research repository: shortlist_dev.py maxmin, guided_dense and tiered; pass2x2.py replay, the expansion pairs and the
 p_c and p_xh values of rule xhstop_maxrank; b75_ranked.py guided and its score dictionary; b90_rerank.py top3;
-online_dev.py's die order under the tie key max|embmean), so any change in the library that moves a decision fails
-here.
+online_dev.py's guided_online under max|embmean, soft:1.0|embmean and the die-pair prior), so any change in the library
+that moves a decision fails here.
 """
 from collections import defaultdict
 
@@ -323,7 +323,7 @@ def test_tie_key_matches_b112_max_embmean(seed):
     R, T = ranking.large_set_scores(D, listed, C, cos, E, p_xh, p_c)
     R = np.round(R * 8) / 8  # coarse plateaus: many exact ties
     cos32 = cos.astype(np.float32)
-    got = ranking.simulate(order, dies, R, T, tie=cos32)
+    got = ranking.simulate(order, dies, R, T, tie=cos32, soft=0)
     assert got == ref_online_embmean(order, dies, R, T, cos32)
     assert got != ranking.simulate(order, dies, R, T)
 
@@ -335,8 +335,8 @@ def test_tie_key_planted_change_is_caught():
     E = ranking.picks(cos, listed, k=5)
     R, T = ranking.large_set_scores(D, listed, C, cos, E, *ranking.pick_values(D, listed, cos, E, LH, H))
     R = np.round(R * 8) / 8
-    good = ranking.simulate(order, dies, R, T, tie=cos)["decisions"]
-    assert ranking.simulate(order, dies, R, T, tie=-cos)["decisions"] > good
+    good = ranking.simulate(order, dies, R, T, tie=cos, soft=0)["decisions"]
+    assert ranking.simulate(order, dies, R, T, tie=-cos, soft=0)["decisions"] > good
 
 
 def test_placer_asks_first_die_always_and_stops_at_cut():
@@ -348,3 +348,166 @@ def test_placer_asks_first_die_always_and_stops_at_cut():
     p.place(2, "b")
     c = p.candidates(0)
     assert [x[0] for x in c] == ["a", "b"] and c[0][3] is True and c[1][3] is False
+
+
+# ---- frozen reference: online_dev.py at a301803 (e9ecebc2753d80ff, the code B114 and B115 ran) ----
+def ref_die_scores(Ri, members, ks, mode, aux=None):
+    base, _, tie = mode.partition("|")
+    out, key = np.empty(len(ks)), np.zeros(len(ks))
+    for j, k in enumerate(ks):
+        v = Ri[members[k]]
+        if base == "max":
+            out[j] = v.max()
+        elif base.startswith("soft:"):
+            out[j] = v.max() + float(base[5:]) * aux["emb"][members[k]].mean()
+        else:
+            raise ValueError(mode)
+        if tie:
+            c = aux[tie.replace("mean", "")][members[k]]
+            key[j] = c.mean() if tie.endswith("mean") else c.max()
+    return out, key
+
+
+def ref_guided_online(order, dk, R, T, cut=0.5, rank_mode="max", aux=None, pair=None):
+    use_pair = rank_mode.startswith("pair+")
+    if use_pair:
+        rank_mode = rank_mode[5:]
+    use_pair = use_pair and pair is not None
+    pairs = defaultdict(set)
+    members, first = defaultdict(list), {}
+    out = {"decisions": 0, "misses": 0, "miss_cost": 0}
+    for n_i, i in enumerate(order):
+        d = dk[i]
+        if members:
+            ks = list(members)
+            auxi = None if aux is None else {k: v[i] for k, v in aux.items()}
+            ages = [first[k] for k in ks]
+            r, key = ref_die_scores(R[i], members, ks, rank_mode, auxi)
+            s = np.array([T[i, members[k]].max() for k in ks])
+            o = sorted(range(len(r)), key=lambda x: (-r[x], -key[x], ages[x]))
+            if use_pair and pair[i] is not None and pairs.get(pair[i]):
+                P = pairs[pair[i]]
+                o = [x for x in o if ks[x] in P] + [x for x in o if ks[x] not in P]
+            n, found = 0, False
+            for x in o:
+                if n >= 1 and s[x] < cut:
+                    break
+                n += 1
+                if ks[x] == d:
+                    found = True
+                    break
+            c = n
+            if not found and d in members:
+                extra = [ks[x] for x in o].index(d) + 1 - n
+                c += extra
+                out["misses"] += 1
+                out["miss_cost"] += n + extra
+            out["decisions"] += c
+        if d not in first:
+            first[d] = n_i
+        members[d].append(i)
+        if use_pair and pair[i] is not None:
+            pairs[pair[i]].add(d)
+    return out
+
+
+def plateau_study(seed):
+    D, listed, C, cos, H, order, dies = study(seed)
+    E = ranking.picks(cos, listed, k=5)
+    LH = np.where(listed, H, np.nan)
+    R, T = ranking.large_set_scores(D, listed, C, cos, E, *ranking.pick_values(D, listed, cos, E, LH, H))
+    return np.round(R * 8) / 8, T, cos.astype(np.float32), order, dies
+
+
+def obverse_dies(order, dies, seed, share=0.8, known=0.9, n_obv=12):
+    """Each side's die on the coin's other side: a reverse die mostly pairs with one obverse die (share), shared by
+    several reverse dies among n_obv obverse dies (None: one obverse die per reverse die), and some coins have no
+    known obverse (known). Returns a list by side index."""
+    rng = np.random.default_rng(seed + 100)
+    N = len(order)
+    home = {d: "o%d" % (d if n_obv is None else rng.integers(0, n_obv)) for d in set(dies)}
+    pair = [None] * N
+    for i, d in zip(order, dies):
+        if rng.random() < known:
+            pair[i] = home[d] if rng.random() < share else "x%d" % rng.integers(0, 12)  # a wrong label
+    return pair
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_soft_matches_b114_soft_embmean(seed):
+    """A large set's default ranking (tie matrix with soft 1.0) gives online_dev.py's soft:1.0|embmean decisions."""
+    R, T, cos32, order, dies = plateau_study(seed)
+    dk = dict(zip(order, dies))
+    got = ranking.simulate(order, dies, R, T, tie=cos32)
+    assert got == ref_guided_online(order, dk, R, T, rank_mode="soft:1.0|embmean", aux={"emb": cos32})
+
+
+def test_soft_changes_the_count():
+    """The soft score moves decisions on these studies, so the parity above is not vacuous."""
+    moved = 0
+    for seed in range(6):
+        R, T, cos32, order, dies = plateau_study(seed)
+        moved += ranking.simulate(order, dies, R, T, tie=cos32) != ranking.simulate(order, dies, R, T, tie=cos32,
+                                                                                    soft=0)
+    assert moved >= 3
+
+
+def test_soft_planted_order():
+    """online_dev.py's planted check: with soft 0.01, die 0 (2.501, mean cosine 0.1) and die 1 (2.500, 0.9) swap,
+    and die 2 (0.9, cosine 1.0) stays last."""
+    R = np.zeros((4, 4))
+    R[3, :3] = [2.501, 2.500, 0.9]
+    tie = np.zeros((4, 4))
+    tie[3, :3] = [0.1, 0.9, 1.0]
+    p = ranking.Placer(R, np.ones((4, 4)), tie=tie, soft=0.01)
+    for i in range(3):
+        p.place(i, i)
+    assert [c[0] for c in p.candidates(3)] == [1, 0, 2]
+    with pytest.raises(ValueError):
+        ranking.Placer(R, R, soft=1.0)
+
+
+def test_pair_prior_planted_toy():
+    """online_dev.py's planted check: coin 3 (die B, obverse o2) ranks A, C, then its own B: 3 questions. Coin 1
+    placed o2 with B, so the prior shows B first (1 question). Without the other side's dies nothing changes."""
+    R, T = np.full((4, 4), 0.1), np.full((4, 4), 0.1)
+    R[3, 0], R[3, 2], R[3, 1] = 2.9, 2.8, 2.1
+    T[3, 0] = T[3, 2] = 0.9
+    dies, pair = ["A", "B", "C", "B"], ["o1", "o2", "o3", "o2"]
+    base = ranking.simulate([0, 1, 2], dies[:3], R, T)["decisions"]
+    plain = ranking.simulate([0, 1, 2, 3], dies, R, T)["decisions"] - base
+    prior = ranking.simulate([0, 1, 2, 3], dies, R, T, pair=pair)["decisions"] - base
+    assert (plain, prior) == (3, 1)
+    assert ranking.simulate([0, 1, 2, 3], dies, R, T, pair=[None] * 4) == ranking.simulate([0, 1, 2, 3], dies, R, T)
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_pair_prior_matches_b115(seed):
+    """The die-pair prior gives online_dev.py's pair+MODE decisions on a large set (pair+soft:1.0|embmean, B115a)
+    and a small one (pair+max, B115b), and it changes the count."""
+    R, T, cos32, order, dies = plateau_study(seed)
+    dk = dict(zip(order, dies))
+    pair = obverse_dies(order, dies, seed)
+    big = ranking.simulate(order, dies, R, T, tie=cos32, pair=pair)
+    assert big == ref_guided_online(order, dk, R, T, rank_mode="pair+soft:1.0|embmean", aux={"emb": cos32},
+                                    pair=pair)
+    assert big != ranking.simulate(order, dies, R, T, tie=cos32)
+    D, listed, *_ = study(seed)
+    Rs, Ts = ranking.small_set_scores(D.astype(np.float64), listed)
+    small = ranking.simulate(order, dies, Rs, Ts, pair=pair)
+    assert small == ref_guided_online(order, dk, Rs, Ts, rank_mode="pair+max", pair=pair)
+
+
+def test_pair_prior_control_permuted_obverses_cost_more():
+    """The control of B115: obverse dies permuted across the coins keep the sets' sizes and lose the die pairing.
+    With one obverse die per reverse die and no wrong label, the true pairing can only save decisions; it must save
+    some, and more than the permuted labels."""
+    gain, gain_perm = 0, 0
+    for seed in range(6):
+        R, T, cos32, order, dies = plateau_study(seed)
+        pair = obverse_dies(order, dies, seed, share=1.0, known=1.0, n_obv=None)
+        perm = list(np.array(pair, dtype=object)[np.random.default_rng(seed).permutation(len(pair))])
+        base = ranking.simulate(order, dies, R, T, tie=cos32)["decisions"]
+        gain += base - ranking.simulate(order, dies, R, T, tie=cos32, pair=pair)["decisions"]
+        gain_perm += base - ranking.simulate(order, dies, R, T, tie=cos32, pair=perm)["decisions"]
+    assert gain > 0 and gain > gain_perm

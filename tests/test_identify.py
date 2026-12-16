@@ -54,11 +54,14 @@ def test_a_new_strike_finds_its_die_and_outscores_an_unknown_die(tmp_path):
                          "type": "T", "die": "D%d" % d} for d in range(3) for s in range(2)])
     new = pd.DataFrame([{"image": save("q_known", dies[1]), "coin": "q_known", "side": "obv", "type": "T"},
                         {"image": save("q_unknown", dies[3]), "coin": "q_unknown", "side": "obv", "type": "T"}])
+    (tmp_path / "q_broken.jpg").write_bytes(b"not an image")  # an unreadable query leaves the run and nothing else
+    new = pd.concat([new, pd.DataFrame([{"image": str(tmp_path / "q_broken.jpg"), "coin": "q_broken", "side": "obv",
+                                         "type": "T"}])], ignore_index=True)
     info = identify.run(ref, new, str(tmp_path / "out"), jobs=1, xfeat=False, cache=str(tmp_path / "cache"),
                         link_model=str(tmp_path / "synthetic_link.joblib"))
     res = pd.read_csv(tmp_path / "out" / "identify.csv")
     top = res[res["rank"] == 1].set_index("coin")
-    assert info["matched"] == 2 and info["pairs_scored"] == 12
+    assert info["matched"] == 2 and info["pairs_scored"] == 12 and "q_broken" not in set(res.coin)
     assert top.loc["q_known", "die"] == "D1"
     assert top.loc["q_known", "score"] > top.loc["q_unknown", "score"]
     assert (tmp_path / "out" / "review" / "index.html").exists()

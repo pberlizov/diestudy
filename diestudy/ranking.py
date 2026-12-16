@@ -21,10 +21,14 @@ die-mate outside it scores 0. Three additions recover most of those misses:
                rank score the larger of the two (rule xhstop_maxrank).
 Each step was registered and read on held-out die studies before it was adopted.
 
-Dies are ranked by their best member's rank score. Rank scores are isotonic maps, so many dies can share one value
-exactly. In a large set such ties are ordered by the coin's mean embedding cosine to each die's members (B112: 3.3 %
-fewer decisions on the archive, 4.1 % on Corpus Nummorum silver); any tie left is ordered by the die's age (its first
-coin).
+Dies are ranked by their best member's rank score. In a large set the score also gains the coin's mean embedding
+cosine to the die's members (soft, B114a: 9.0 % fewer decisions on the archive's whole coinages), and dies still
+equal are ordered by that mean (B112) and then by age (the die's first coin).
+
+When the reviewer places a coin's obverse before its reverse, the reverse dies already placed with that obverse die
+come first in the reverse's ranking, each part in rank order (the die-pair prior, B115a: 12.7 % fewer decisions on the
+archive's whole coinages. On Corpus Nummorum silver, B115b measured 0.8454 x the decisions without it, short of
+its registered bar of 0.7929).
 """
 from collections import defaultdict
 
@@ -32,6 +36,7 @@ import numpy as np
 
 CUT = 0.5
 SMALL_SET = 250  # largest set (sides of one type and side) whose every pair pass 1 scores
+SOFT = 1.0  # weight of the mean embedding cosine in a large set's rank score (B114a)
 
 
 def maxmin(D, chunk=8):
@@ -142,12 +147,23 @@ def small_set_scores(D, listed):
 
 class Placer:
     """The review's state: dies found so far, in order of first appearance. candidates() ranks them for a coin;
-    place() records the reviewer's answer. tie (optional, N x N, the embedding cosine): dies whose rank scores are
-    exactly equal are ordered by the coin's mean tie value over their members, then by age."""
+    place() records the reviewer's answer.
 
-    def __init__(self, R, T, cut=CUT, tie=None):
+    tie (optional, N x N, the embedding cosine): a die's rank score becomes its best member's plus soft x the coin's
+    mean tie value over its members, and dies still equal are ordered by that mean, then by age. soft defaults to
+    SOFT with a tie matrix and 0 without one.
+    pair (optional, one entry per side): the die of the coin's other side as the reviewer placed it, or None. For a
+    coin with an entry, the dies already placed with coins of that other-side die come first, each part in rank
+    order (the die-pair prior)."""
+
+    def __init__(self, R, T, cut=CUT, tie=None, soft=None, pair=None):
         self.R, self.T, self.cut, self.tie = R, T, cut, tie
+        self.soft = (SOFT if tie is not None else 0.0) if soft is None else float(soft)
+        if self.soft and tie is None:
+            raise ValueError("soft needs a tie matrix")
+        self.pair = pair
         self.members, self.first, self.placed = defaultdict(list), {}, 0
+        self.seen_with = defaultdict(set)  # other-side die -> this side's dies placed with it
 
     def candidates(self, i):
         """Dies ranked for coin i: list of (die, rank score, stop score, asked). 'asked' marks the dies the review
@@ -155,7 +171,14 @@ class Placer:
         if not self.members:
             return []
         ks = list(self.members)
-        r = np.array([self.R[i, self.members[k]].max() for k in ks])
+        if self.soft:
+            row, Ri = self.tie[i], self.R[i]
+            r = np.empty(len(ks))
+            for j, k in enumerate(ks):
+                m = self.members[k]
+                r[j] = Ri[m].max() + self.soft * row[m].mean()  # online_dev.die_scores' soft:L, in its dtypes
+        else:
+            r = np.array([self.R[i, self.members[k]].max() for k in ks])
         s = np.array([self.T[i, self.members[k]].max() for k in ks])
         key = np.zeros(len(ks))
         if self.tie is not None:
@@ -163,6 +186,10 @@ class Placer:
             for j, k in enumerate(ks):
                 key[j] = row[self.members[k]].mean()
         o = sorted(range(len(ks)), key=lambda x: (-r[x], -key[x], self.first[ks[x]]))
+        other = None if self.pair is None else self.pair[i]
+        if other is not None and self.seen_with.get(other):
+            P = self.seen_with[other]
+            o = [x for x in o if ks[x] in P] + [x for x in o if ks[x] not in P]
         out, asking = [], True
         for n, x in enumerate(o):
             if n >= 1 and s[x] < self.cut:
@@ -175,13 +202,15 @@ class Placer:
             self.first[die] = self.placed
         self.members[die].append(i)
         self.placed += 1
+        if self.pair is not None and self.pair[i] is not None:
+            self.seen_with[self.pair[i]].add(die)
 
 
-def simulate(order, dies, R, T, cut=CUT, tie=None):
+def simulate(order, dies, R, T, cut=CUT, tie=None, soft=None, pair=None):
     """Questions a reviewer answers to place every coin, given the true dies: for each coin, the asked dies up to
     and including its own; a coin whose die was not asked (a miss) costs the rank of its die in the full list.
-    tie: Placer's. Returns {"decisions", "misses", "miss_cost"}."""
-    p = Placer(R, T, cut, tie)
+    tie, soft and pair: Placer's. Returns {"decisions", "misses", "miss_cost"}."""
+    p = Placer(R, T, cut, tie, soft, pair)
     out = {"decisions": 0, "misses": 0, "miss_cost": 0}
     for i, d in zip(order, dies):
         cands = p.candidates(i)

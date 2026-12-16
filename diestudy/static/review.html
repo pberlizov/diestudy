@@ -1,0 +1,173 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>diestudy review</title>
+<style>
+__FONTS__
+__CSS__
+body{min-height:100vh}
+.bar{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:28px;padding:0 28px;height:56px;
+background:var(--paper);border-bottom:1px solid var(--ink)}
+.brand{font-weight:600;font-size:16px;letter-spacing:-.01em}
+.study{color:var(--mute);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:30vw}
+nav{display:flex;gap:4px;height:100%}
+nav button{border:0;border-bottom:2px solid transparent;height:100%;padding:0 12px;color:var(--mute)}
+nav button:hover{background:transparent;color:var(--ink)}
+nav button.on{color:var(--ink);border-bottom-color:var(--ink)}
+.tally{margin-left:auto;display:flex;gap:22px;font-size:13px;color:var(--mute)}
+.tally b{color:var(--ink);font-variant-numeric:tabular-nums}
+main{max-width:1320px;margin:0 auto;padding:28px 28px 64px}
+.qhead{display:flex;justify-content:space-between;align-items:flex-end;gap:24px;padding-bottom:18px;
+border-bottom:1px solid var(--rule)}
+.kicker{font-size:12px;letter-spacing:.09em;text-transform:uppercase;color:var(--mute);margin-bottom:6px}
+.prob{min-width:220px;text-align:right}
+.prob span{display:block;font-size:12px;color:var(--mute)}
+.prob b{font-size:34px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.prob i{display:block;height:3px;background:var(--rule);margin-top:6px}
+.prob i>s{display:block;height:100%;background:var(--ink)}
+.dies{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:28px;margin:22px 0 6px}
+.lab{font-size:12px;color:var(--mute);margin:8px 0 6px}
+.strip{display:flex;gap:6px;flex-wrap:wrap}
+.strip img{width:76px;height:76px;object-fit:cover;cursor:pointer;outline:2px solid transparent;outline-offset:1px;
+background:var(--panel)}
+.strip img.focus,.strip img.sel{outline-color:var(--ink)}
+.views{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:24px}
+@media (max-width:1000px){.views{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.view{position:relative;aspect-ratio:1;background:var(--panel)}
+.view img{position:absolute;inset:0;width:100%;height:100%}
+.views .lab{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:30px}
+.views input[type=range]{width:96px;accent-color:var(--ink)}
+.views button{padding:3px 8px;font-size:12px}
+.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:26px;padding-top:20px;border-top:1px solid var(--rule)}
+.actions button{padding:10px 18px}
+.meta{font-size:13px;color:var(--mute);margin-top:6px}
+.meta a{margin-right:14px}
+.die{padding:14px 0;border-bottom:1px solid var(--rule)}
+.empty{padding:60px 0;color:var(--mute);font-size:17px}
+.tools{display:flex;gap:16px;align-items:center;margin-bottom:8px}
+#cmp{min-height:20px}
+.sum{margin-top:56px}
+input[type=range]::-webkit-slider-thumb{border-radius:0}
+</style></head><body>
+<header class="bar"><div class="brand">diestudy</div><div class="study" id="title"></div>
+<nav><button id="tq" class="on">Questions</button><button id="td">Dies</button><button id="tp">Place</button></nav>
+<div class="tally"><span><b id="done">0</b> decided</span><span><b id="unr">0</b> unreadable</span></div></header>
+<main>
+<section id="qview"><div id="card" class="empty">Loading the study.</div></section>
+<section id="dview" hidden><div class="tools"><select id="gsel"></select></div><div id="cmp"></div><div id="dies"></div></section>
+<section id="pview" hidden><div class="tools"><select id="psel"></select></div><div id="pcard"></div></section>
+<section class="sum"><h2>Summary</h2><table id="groups"></table></section>
+</main>
+<script nonce="__NONCE__">
+const TOKEN = "__TOKEN__";
+let cur = null, flick = null, mode = "q", gi = 0, sel = [];
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+async function post(path, body){
+  const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json", "X-Token": TOKEN}, body: JSON.stringify(body)});
+  if (!r.ok) throw new Error(await r.text()); return r.json(); }
+function strip(keys, focus){ return keys.map(k => `<img src="/img/${k}.jpg" alt="" data-key="${k}" class="${k === focus ? "focus" : ""}">`).join(""); }
+function pairViews(a, b, la, lb){ return `<div class="views">
+   <div><div class="view"><img src="/pair/${a}/${b}/a.jpg" alt="coin A"></div><div class="lab"><span>A&ensp;${esc(la)}</span></div></div>
+   <div><div class="view"><img src="/pair/${a}/${b}/b.jpg" alt="coin B aligned to coin A"></div><div class="lab"><span>B&ensp;${esc(lb)}, aligned</span></div></div>
+   <div><div class="view"><img src="/pair/${a}/${b}/a.jpg" alt=""><img id="top" src="/pair/${a}/${b}/b.jpg" alt="" style="opacity:.5"></div>
+    <div class="lab"><span>Overlay</span><span><input id="op" type="range" min="0" max="100" value="50" aria-label="overlay"> <button id="bf">Flicker<kbd>F</kbd></button></span></div></div>
+   <div><div class="view"><img src="/pair/${a}/${b}/d.jpg" alt="difference of fine detail"></div><div class="lab"><span>Difference</span><span>dark areas agree</span></div></div>
+  </div>`; }
+function wireViews(){
+  if (flick) { clearInterval(flick); flick = null; }
+  const bf = $("bf"); if (bf) bf.onclick = toggleFlicker;
+  const op = $("op"); if (op) op.oninput = e => { $("top").style.opacity = e.target.value / 100; }; }
+function showState(st){
+  $("title").textContent = st.study; $("done").textContent = st.decided; $("unr").textContent = st.unreadable;
+  $("groups").innerHTML = "<tr><th>Group</th><th>Coins</th><th>Dies</th><th>Estimated dies (Esty 2011)</th></tr>" +
+    st.groups.map(g => `<tr><td>${esc(g.group)}</td><td>${g.coins}</td><td>${g.dies}</td><td>${g.esty === null ? "" : g.esty}</td></tr>`).join(""); }
+function show(res){
+  showState(res.state); cur = (res.next || [])[0] || null;
+  if (!cur) { $("card").className = "empty"; $("card").innerHTML = "Every doubtful link is decided. The Dies tab compares any two coins."; return; }
+  const q = cur, two = q.die_b.length > 0;
+  $("card").className = "";
+  $("card").innerHTML = `
+  <div class="qhead"><div><div class="kicker">${esc(q.group)}</div><h1>${esc(q.why)}</h1>
+    <div class="meta">${plural(q.inliers, "matching point")}${q.url_a ? ` <a href="${q.url_a}" target="_blank" rel="noopener">record A</a>` : ""}${q.url_b ? `<a href="${q.url_b}" target="_blank" rel="noopener">record B</a>` : ""}</div></div>
+   <div class="prob"><span>Link probability</span><b>${q.p.toFixed(2)}</b><i><s style="width:${Math.round(q.p * 100)}%"></s></i></div></div>
+  <div class="dies"><div><div class="lab">${two ? "Die of coin A" : "The die"}, ${plural(q.die_a.length, "coin")}</div><div class="strip">${strip(q.die_a, q.a)}</div></div>
+  ${two ? `<div><div class="lab">Die of coin B, ${plural(q.die_b.length, "coin")}</div><div class="strip">${strip(q.die_b, q.b)}</div></div>` : ""}</div>
+  ${pairViews(q.a, q.b, q.label_a, q.label_b)}
+  <div class="actions"><button class="same" id="bs">Same die<kbd>S</kbd></button><button class="diff" id="bd">Different<kbd>D</kbd></button>
+   <button id="bu">Unsure<kbd>U</kbd></button><button class="quiet" id="bxa">A unreadable<kbd>X</kbd></button>
+   <button class="quiet" id="bxb">B unreadable<kbd>Y</kbd></button><button class="quiet" id="bz">Undo<kbd>Z</kbd></button></div>`;
+  $("bs").onclick = () => answer("same"); $("bd").onclick = () => answer("different");
+  $("bu").onclick = () => answer("unsure"); $("bz").onclick = undo;
+  $("bxa").onclick = () => unreadable(cur && cur.a); $("bxb").onclick = () => unreadable(cur && cur.b); wireViews(); }
+async function loadDies(){
+  const r = await (await fetch("/api/dies?g=" + gi)).json();
+  $("gsel").innerHTML = r.groups.map((g, i) => `<option value="${i}" ${i === r.g ? "selected" : ""}>${esc(g)}</option>`).join("");
+  $("dies").innerHTML = r.dies.map((d, i) => `<div class="die"><div class="lab">Die ${i + 1}, ${plural(d.length, "coin")}</div>
+    <div class="strip">${strip(d, null)}</div></div>`).join("");
+  window.LABELS = r.labels; markSel(); }
+function markSel(){ document.querySelectorAll("#dies img").forEach(im => im.classList.toggle("sel", sel.includes(im.dataset.key)));
+  if (sel.length < 2) { $("cmp").innerHTML = `<p class="mute">${sel.length ? `Coin A is ${esc(LABELS[sel[0]] || sel[0])}. Select a second coin.` : "Select two coins to compare them."}</p>`; return; }
+  const [a, b] = sel;
+  $("cmp").innerHTML = `${pairViews(a, b, LABELS[a] || a, LABELS[b] || b)}
+    <div class="actions"><button class="same" id="cs">Same die<kbd>S</kbd></button><button class="diff" id="cd">Different<kbd>D</kbd></button>
+    <button id="cu">Unsure<kbd>U</kbd></button><button class="quiet" id="cx">A unreadable<kbd>X</kbd></button>
+    <button class="quiet" id="cy">B unreadable<kbd>Y</kbd></button><button class="quiet" id="cc">Clear</button></div>`;
+  $("cs").onclick = () => decide("same"); $("cd").onclick = () => decide("different"); $("cu").onclick = () => decide("unsure");
+  $("cx").onclick = () => mark(a); $("cy").onclick = () => mark(b); $("cc").onclick = () => { sel = []; markSel(); }; wireViews(); }
+async function decide(d){ if (sel.length < 2) return; const res = await post("/api/answer", {a: sel[0], b: sel[1], decision: d});
+  sel = []; showState(res.state); cur = (res.next || [])[0] || null; await loadDies(); }
+async function mark(k){ const res = await post("/api/unreadable", {key: k, value: true}); sel = []; showState(res.state); await loadDies(); }
+async function answer(d){ if (cur) show(await post("/api/answer", {a: cur.a, b: cur.b, decision: d})); }
+async function unreadable(k){ if (k) show(await post("/api/unreadable", {key: k, value: true})); }
+async function undo(){ const res = await post("/api/undo", {}); show(res); if (mode === "d") await loadDies(); if (mode === "p") await loadPlace(); }
+let pl = null, pj = 0, rej = [], pg = 0;
+async function loadPlace(){ const r = await (await fetch("/api/place?g=" + pg)).json(); showState(r.state); showPlace(r.place); }
+function showPlace(p){ pl = p; pj = 0; rej = [];
+  if (!p) { $("pcard").innerHTML = `<p class="empty">This study was scored by an older diestudy. Run it again to place coins.</p>`; return; }
+  pg = p.g; $("psel").innerHTML = p.groups.map((g, i) => `<option value="${i}" ${i === p.g ? "selected" : ""}>${esc(g)}</option>`).join("");
+  renderPlace(); }
+function renderPlace(){ const p = pl;
+  const head = `<div class="kicker">Coin ${Math.min(p.placed + 1, p.total)} of ${p.total}, ${plural(p.dies, "die")} so far</div>`;
+  if (!p.coin) { $("pcard").innerHTML = head + `<p class="empty">Every coin of this group is placed.</p><div class="actions"><button class="quiet" id="pz">Undo<kbd>Z</kbd></button></div>`; $("pz").onclick = undo; return; }
+  const coin = `<div class="lab">Coin to place, ${esc(p.label)} ${p.url ? `<a href="${p.url}" target="_blank" rel="noopener">record</a>` : ""}</div>
+    <div class="strip"><img src="/img/${p.coin}.jpg" alt="coin to place" style="width:120px;height:120px"></div>`;
+  const c = p.candidates[pj];
+  if (!c) { $("pcard").innerHTML = head + coin + `<h1 style="margin-top:22px">${p.candidates.length ? "No die left to compare" : "The first die"}</h1>
+    <div class="actions"><button class="same" id="pn">New die<kbd>N</kbd></button><button class="quiet" id="px">Unreadable<kbd>X</kbd></button><button class="quiet" id="pz">Undo<kbd>Z</kbd></button></div>`; wirePlace(); return; }
+  $("pcard").innerHTML = head + `<div class="dies"><div>${coin}</div><div><div class="lab">Candidate die ${c.die + 1}, ${plural(c.members.length, "coin")}, ${pj + 1} of ${p.candidates.length} by likeness</div>
+    <div class="strip">${strip(c.members, c.best)}</div></div></div>` +
+    (c.asked ? "" : `<p class="mute">The remaining dies are unlikely matches. Start a new die, or keep comparing.</p>`) +
+    `${pairViews(p.coin, c.best, p.label, p.labels[c.best] || c.best)}
+    <div class="actions"><button class="same" id="ps">Same die<kbd>S</kbd></button><button class="diff" id="pd">Not this die<kbd>D</kbd></button>
+    <button id="pn">New die<kbd>N</kbd></button><button class="quiet" id="px">Unreadable<kbd>X</kbd></button><button class="quiet" id="pz">Undo<kbd>Z</kbd></button></div>`;
+  wirePlace(); wireViews(); }
+function wirePlace(){ const on = (id, f) => { const b = $(id); if (b) b.onclick = f; };
+  on("ps", () => placeIn(pl.candidates[pj].die)); on("pd", notThis); on("pn", () => placeIn(null));
+  on("px", async () => { const r = await post("/api/unreadable", {key: pl.coin, value: true}); await loadPlace(); });
+  on("pz", undo); }
+async function placeIn(die){ const r = await post("/api/place", {g: pg, die: die, rejected: rej}); showState(r.state); showPlace(r.place); }
+function notThis(){ if (!pl || !pl.candidates[pj]) return; rej.push(pl.candidates[pj].die); pj++; renderPlace(); }
+function toggleFlicker(){ const t = $("top"); if (!t) return;
+  if (flick){ clearInterval(flick); flick = null; t.style.opacity = .5; return; }
+  let on = true; flick = setInterval(() => { on = !on; t.style.opacity = on ? 1 : 0; }, 450); }
+function setMode(m){ mode = m; $("qview").hidden = m !== "q"; $("dview").hidden = m !== "d"; $("pview").hidden = m !== "p";
+  $("tq").classList.toggle("on", m === "q"); $("td").classList.toggle("on", m === "d"); $("tp").classList.toggle("on", m === "p");
+  if (m === "d") loadDies(); else if (m === "p") loadPlace(); else fetch("/api/next").then(r => r.json()).then(show); }
+$("tq").onclick = () => setMode("q"); $("td").onclick = () => setMode("d"); $("tp").onclick = () => setMode("p");
+$("psel").onchange = e => { pg = +e.target.value; loadPlace(); };
+$("gsel").onchange = e => { gi = +e.target.value; sel = []; loadDies(); };
+$("dies").addEventListener("click", e => { const k = e.target.dataset && e.target.dataset.key; if (!k) return;
+  sel = sel.includes(k) ? sel.filter(x => x !== k) : sel.concat([k]).slice(-2); markSel(); });
+document.addEventListener("keydown", e => { if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+  const k = e.key.toLowerCase();
+  if (k === "z") return undo(); if (k === "f") return toggleFlicker();
+  if (mode === "p") { if (!pl || !pl.coin) return;
+    if (k === "s" && pl.candidates[pj]) placeIn(pl.candidates[pj].die); else if (k === "d") notThis();
+    else if (k === "n") placeIn(null); else if (k === "x") $("px").click(); return; }
+  if (mode === "d") { if (k === "s") decide("same"); else if (k === "d") decide("different"); else if (k === "u") decide("unsure");
+    else if (k === "x" && sel[0]) mark(sel[0]); else if (k === "y" && sel[1]) mark(sel[1]); return; }
+  if (k === "s") answer("same"); else if (k === "d") answer("different"); else if (k === "u") answer("unsure");
+  else if (k === "x") unreadable(cur && cur.a); else if (k === "y") unreadable(cur && cur.b); });
+const start = new URLSearchParams(location.search).get("view");
+if (start === "dies" || start === "place") setMode(start === "dies" ? "d" : "p"); else fetch("/api/next").then(r => r.json()).then(show);
+</script></body></html>

@@ -48,26 +48,26 @@ def run(reference, queries, out, cache=None, jobs=1, net=False, xfeat=None, top=
     ref = pipeline.load_manifest(reference) if isinstance(reference, str) else reference.copy()
     qry = pipeline.load_manifest(queries) if isinstance(queries, str) else queries.copy()
     if "die" not in ref or ref.die.isna().any() or (ref.die.astype(str).str.strip() == "").any():
-        raise ValueError("every reference coin needs its die in the die column")
+        raise ValueError("Every coin of the archive needs its die in the die column.")
     ref["profile"], qry["profile"] = _profiles(ref), _profiles(qry)
     cache = cache or os.path.join(out, "cache")
     paths = ref.image.tolist() + qry.image.tolist()
     keys, errors = batch.prepare_all(paths, cache, n_jobs=jobs, profiles=ref.profile.tolist() + qry.profile.tolist())
+    ref, qry = (m[~m.image.astype(str).isin(errors)].copy() for m in (ref, qry))
     for m in (ref, qry):
-        m.drop(m.index[m.image.astype(str).isin(errors)], inplace=True)
         m["key"] = [keys[str(p)] for p in m.image]
     from . import deep
     if xfeat is None:
         xfeat = deep.available()
     lm_given = calibrate.LinkModel.load(link_model) if link_model else None
     if lm_given is not None and lm_given.needs_xfeat() and not xfeat:
-        raise ValueError("the link model %s uses XFeat features, which need torch" % link_model)
+        raise ValueError("The link model %s uses XFeat, which needs torch. Install it with pip install \"diestudy[xfeat]\"." % link_model)
     if lm_given is not None and lm_given.needs_net() and not net:
-        raise ValueError("the link model %s reads the aligned-pair network: run with net (--net)" % link_model)
+        raise ValueError("The link model %s uses the aligned-pair networks. Add --net." % link_model)
     if net:
         from . import verify
         if not verify.available() or not xfeat:
-            raise ValueError("the aligned-pair network needs torch, XFeat and the files of %s" % verify.net_dir())
+            raise ValueError("The networks need torch, XFeat and their weights. Run diestudy weights fetch, then check %s." % verify.net_dir())
     if xfeat:
         deep.prepare_all(ref.key.tolist() + qry.key.tolist(), cache, n_jobs=jobs)
     tasks, unmatched = [], []

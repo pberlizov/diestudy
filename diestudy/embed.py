@@ -3,7 +3,7 @@
 DINOv2 ViT-S/14 with registers (Meta, Apache-2.0) reads the side's inner disc at 448 px, standardized inside the
 disc; its class token and mean patch token are projected to 256 numbers of unit length. The vector is the mean over
 the four quarter turns. The bundled weights were fine-tuned with a supervised contrastive loss on die-labelled
-sides (diestudy/models/embed/README.md says on what). In a large set the embedding picks, for each side, the sides
+sides (diestudy/models/MODEL_CARD.md says on what). In a large set the embedding picks, for each side, the sides
 pass 1 should score beyond its shortlist (diestudy.ranking.picks).
 
 Needs torch and timm (pip install "diestudy[deep]"). Runs on the GPU when one is available (bfloat16, as trained),

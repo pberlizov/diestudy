@@ -12,7 +12,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
-from . import estimate  # noqa: E402
+from . import estimate, style  # noqa: E402
 
 
 def _svg(fig):
@@ -34,17 +34,17 @@ def accumulation(labels, D_hat, title="", perms=60, seed=0):
             seen.add(labels[j])
             curves[p, i] = len(seen)
     x = np.arange(1, n + 1)
-    fig, ax = plt.subplots(figsize=(4.2, 2.8), dpi=100)
-    ax.fill_between(x, np.quantile(curves, 0.1, 0), np.quantile(curves, 0.9, 0), color="#9ccfd8", alpha=0.6, lw=0)
-    ax.plot(x, curves.mean(0), color="#2a6f7a", lw=1.6, label="observed (mean of random orders)")
+    plt.rcParams.update(style.matplotlib_style())
+    fig, ax = plt.subplots(figsize=(4.6, 3.0), dpi=100)
+    ax.fill_between(x, np.quantile(curves, 0.1, 0), np.quantile(curves, 0.9, 0), color=style.OBVERSE, alpha=0.15, lw=0)
+    ax.plot(x, curves.mean(0), color=style.OBVERSE, lw=1.8, label="Observed")
     if np.isfinite(D_hat):
-        ax.plot(x, [estimate.expected_seen(D_hat, k) for k in x], "--", color="#c0392b", lw=1.2,
-                label="geometric model, D = %.0f" % D_hat)
-    ax.set_xlabel("coins")
-    ax.set_ylabel("dies seen")
-    ax.set_title(title, fontsize=10)
-    ax.legend(fontsize=7, frameon=False)
-    ax.spines[["top", "right"]].set_visible(False)
+        ax.plot(x, [estimate.expected_seen(D_hat, k) for k in x], "--", color=style.REVERSE, lw=1.4,
+                label="Esty model, %.0f dies" % D_hat)
+    ax.set_xlabel("Coins")
+    ax.set_ylabel("Dies seen")
+    ax.set_title(title, fontsize=10, loc="left", fontweight="bold")
+    ax.legend(fontsize=8)
     return _svg(fig)
 
 
@@ -54,8 +54,9 @@ def coins_per_die(labels, D_hat, title="", max_k=8):
     ks = np.arange(1, max_k + 1)
     obs = [counts.get(k, 0) for k in ks[:-1]] + [sum(v for c, v in counts.items() if c >= max_k)]
     n = len(list(labels))
-    fig, ax = plt.subplots(figsize=(4.2, 2.8), dpi=100)
-    ax.bar(ks - 0.2, obs, width=0.4, color="#f2c14e", label="observed dies")
+    plt.rcParams.update(style.matplotlib_style())
+    fig, ax = plt.subplots(figsize=(4.6, 3.0), dpi=100)
+    ax.bar(ks - 0.2, obs, width=0.4, color=style.OBVERSE, label="Observed")
     if np.isfinite(D_hat) and D_hat > 1:
         # geometric model: share of dies seen k times, by simulation at the estimated D
         rng = np.random.default_rng(1)
@@ -65,12 +66,11 @@ def coins_per_die(labels, D_hat, title="", max_k=8):
             h = rng.multinomial(n, w / w.sum())
             h = h[h > 0]
             sims.append([np.sum(h == k) for k in ks[:-1]] + [np.sum(h >= max_k)])
-        ax.bar(ks + 0.2, np.mean(sims, 0), width=0.4, color="#c0392b", alpha=0.6, label="model expectation")
+        ax.bar(ks + 0.2, np.mean(sims, 0), width=0.4, color=style.REVERSE, alpha=0.75, label="Esty model")
     ax.set_xticks(ks)
     ax.set_xticklabels([str(k) for k in ks[:-1]] + ["%d+" % max_k])
-    ax.set_xlabel("coins per die")
-    ax.set_ylabel("dies")
-    ax.set_title(title, fontsize=10)
-    ax.legend(fontsize=7, frameon=False)
-    ax.spines[["top", "right"]].set_visible(False)
+    ax.set_xlabel("Coins per die")
+    ax.set_ylabel("Dies")
+    ax.set_title(title, fontsize=10, loc="left", fontweight="bold")
+    ax.legend(fontsize=8)
     return _svg(fig)

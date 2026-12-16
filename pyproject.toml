@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "diestudy"
-version = "0.3.0"
+version = "0.4.0"
 description = "Computer-assisted die studies for hand-struck coinages"
 readme = "README.md"
 license = "Apache-2.0"
@@ -24,13 +24,16 @@ deep = ["torch", "timm"]
 diestudy = "diestudy.cli:main"
 
 [tool.setuptools]
-packages = ["diestudy", "diestudy.xfeat", "diestudy.models", "diestudy.models.net", "diestudy.models.embed"]
+packages = ["diestudy", "diestudy.xfeat", "diestudy.models", "diestudy.models.net", "diestudy.models.embed",
+            "diestudy.static", "diestudy.static.fonts"]
 
 [tool.setuptools.package-data]
 "diestudy.xfeat" = ["xfeat.pt", "LICENSE"]
-"diestudy.models" = ["link_*.json", "README.md", "models.json", "MODEL_CARD.md"]
-"diestudy.models.net" = ["nets.json", "link_*.json", "README.md"]
-"diestudy.models.embed" = ["embed.json", "README.md"]
+"diestudy.models" = ["link_*.json", "models.json", "MODEL_CARD.md"]
+"diestudy.models.net" = ["nets.json", "link_*.json"]
+"diestudy.models.embed" = ["embed.json"]
+"diestudy.static" = ["review.html"]
+"diestudy.static.fonts" = ["*.woff2", "OFL.txt"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

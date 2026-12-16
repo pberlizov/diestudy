@@ -111,17 +111,26 @@ class Session:
 
     current() is the coin to place; candidates() its dies in rank order, 'asked' marking those the review asks about
     before it proposes a new die. place(die) records the answer (None: a new die); undo() takes the last one back.
-    log holds (key, die) in order; replaying it restores a session. tie: diestudy.ranking.Placer's."""
+    log holds (key, die) in order; replaying it restores a session. tie: diestudy.ranking.Placer's. other (optional,
+    for a reverse set): a function giving {key: the die of the coin's obverse as the reviewer placed it}, asked again
+    before each ranking, for the die-pair prior."""
 
-    def __init__(self, keys, R, T, order, cut=ranking.CUT, tie=None):
-        self.keys, self.R, self.T, self.cut, self.tie = list(keys), R, T, cut, tie
+    def __init__(self, keys, R, T, order, cut=ranking.CUT, tie=None, other=None):
+        self.keys, self.R, self.T, self.cut, self.tie, self.other = list(keys), R, T, cut, tie, other
         self.pos = {k: i for i, k in enumerate(self.keys)}
         self.order = [k for k in order if k in self.pos]
         self.log = []
         self._rebuild()
 
+    def _pair_now(self):
+        if self.other is None:
+            return None
+        got = self.other()
+        return [got.get(k) for k in self.keys]
+
     def _rebuild(self):
-        self.placer = ranking.Placer(self.R, self.T, self.cut, self.tie)
+        self.pair = self._pair_now()
+        self.placer = ranking.Placer(self.R, self.T, self.cut, self.tie, pair=self.pair)
         self.n_dies = 0
         for k, d in self.log:
             self.placer.place(self.pos[k], d)
@@ -135,6 +144,8 @@ class Session:
         k = self.current()
         if k is None:
             return []
+        if self.other is not None and self._pair_now() != self.pair:
+            self._rebuild()  # the obverse placements changed since the last ranking
         i = self.pos[k]
         out = []
         for d, r, s, asked in self.placer.candidates(i):
@@ -148,6 +159,8 @@ class Session:
         k = self.current()
         if k is None:
             raise KeyError("every coin is placed")
+        if self.other is not None and self._pair_now() != self.pair:
+            self._rebuild()
         if die is None:
             die = self.n_dies
         elif die not in self.placer.members:

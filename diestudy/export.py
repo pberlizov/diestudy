@@ -13,7 +13,7 @@ import pandas as pd
 from rdflib import BNode, Graph, Literal, Namespace, URIRef
 from rdflib.namespace import RDF, XSD
 
-from . import batch, prep
+from . import batch, prep, style
 
 NMO = Namespace("http://nomisma.org/ontology#")
 CRM = Namespace("http://www.cidoc-crm.org/cidoc-crm/")
@@ -22,7 +22,8 @@ DCT = Namespace("http://purl.org/dc/terms/")
 
 
 def die_table(coins):
-    """coins: DataFrame with coin, side, die and optional source, url, p_min (weakest link inside its die)."""
+    """coins: DataFrame with coin, side, die and optional source, url, p_min and p_best (weakest and strongest link to
+    another coin of its die)."""
     t = coins.copy()
     t["coins_on_die"] = t.groupby(["side", "die"]).coin.transform("count")
     return t.sort_values(["side", "die", "coin"])
@@ -91,22 +92,26 @@ def plates(coins, key_of, cache_dir, out_dir, title, thumb=200):
             name = "plates/%s.jpg" % key
             prep.save_image(os.path.join(out_dir, name), cv2.resize(P.image, (thumb, thumb), interpolation=cv2.INTER_AREA),
                         [cv2.IMWRITE_JPEG_QUALITY, 85])
-            pmin = getattr(r, "p_min", float("nan"))
-            weak = pd.notna(pmin) and pmin < 0.7
-            note = "" if pd.isna(pmin) else " &middot; weakest link %.2f" % pmin
-            cells.append('<figure class="%s"><img src="%s" alt=""><figcaption>%s%s</figcaption></figure>' % (
-                "weak" if weak else "", name, html.escape(str(r.coin))[-28:], note))
-        rows.append('<section><h2>%s die %s <span>%d coin%s</span></h2><div class="row">%s</div></section>' % (
-            "Obverse" if side == "obv" else "Reverse", html.escape(str(die)), k, "" if k == 1 else "s", "".join(cells)))
+            pbest = getattr(r, "p_best", float("nan"))
+            weak = pd.notna(pbest) and pbest < 0.7
+            note = "" if pd.isna(pbest) else "<br>link %.2f" % pbest
+            cells.append('<figure class="%s"><img class="coin" src="%s" alt="%s"><figcaption>%s%s</figcaption></figure>' % (
+                "weak" if weak else "", name, html.escape(str(r.coin)), html.escape(str(r.coin))[-28:], note))
+        typ, _, code = str(die).rpartition(" ")
+        rows.append('<section><h3>%s%s die %s <span class="mute">%d coin%s</span></h3><div class="plate">%s</div></section>' % (
+            html.escape(typ) + ", " if typ else "",
+            ("obverse" if side == "obv" else "reverse") if typ else ("Obverse" if side == "obv" else "Reverse"),
+            html.escape(code), k, "" if k == 1 else "s", "".join(cells)))
+    fonts = style.copy_fonts(out_dir)
     page = ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, '
-            'initial-scale=1"><title>Die plates</title><style>body{font:14px system-ui,sans-serif;margin:16px;background:#fafaf7;'
-            'color:#1d1d1b}@media (prefers-color-scheme: dark){body{background:#161616;color:#eee}}h1{font-size:18px}'
-            'h2{font-size:15px;margin:18px 0 6px}h2 span{font-weight:normal;color:#888}.row{display:flex;flex-wrap:wrap;gap:8px}'
-            'figure{margin:0;width:%dpx}img{width:100%%;border-radius:50%%}figcaption{font-size:11px;color:#888;'
-            'overflow-wrap:anywhere}figure.weak img{outline:3px solid #c62828;outline-offset:2px}'
-            '@media print{body{background:#fff;color:#000;margin:0}section{break-inside:avoid}p{display:none}}'
-            '</style></head><body><h1>%s</h1><p style="color:#888">A red ring marks a coin held in its die by a '
-            'link below 0.7: check it first.</p>%s</body></html>') % (thumb, html.escape(title), "".join(rows))
+            'initial-scale=1"><title>%s</title><style>%s%s'
+            'main{max-width:1180px;margin:0 auto;padding:40px 28px 64px}section{margin-top:30px}h3 span{font-weight:400}'
+            '.plate{grid-template-columns:repeat(auto-fill,minmax(%dpx,1fr))}'
+            '@media print{:root{--paper:#fff}main{padding:0}section{break-inside:avoid}.legend{display:none}}'
+            '</style></head><body><main><h1>%s</h1><p class="mute legend">Each coin shows its best link to another '
+            'coin of its die. A red outline marks a link below 0.7.</p>%s</main></body></html>') % (
+                html.escape(title), style.font_faces(fonts), style.css(), max(80, thumb // 2), html.escape(title),
+                "".join(rows))
     path = os.path.join(out_dir, "plates.html")
     open(path, "w", encoding="utf-8").write(page)
     return path

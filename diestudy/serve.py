@@ -23,7 +23,7 @@ import cv2
 import numpy as np
 import pandas as pd
 
-from . import batch, cluster, estimate, match, placement, review
+from . import batch, cluster, estimate, match, placement, review, style
 
 KEY = re.compile(r"^[0-9a-f]{16}$")
 DECISIONS = ("same", "different", "unsure")
@@ -43,7 +43,10 @@ class Study:
         self.threshold = float(threshold if threshold is not None else info.get("threshold", 0.5))
         self.per_group = {} if threshold is not None else dict(info.get("clustering", {}))  # "type side": "linkage t"
         self.linkage = linkage or info.get("linkage", "average")
-        self.cache = cache_dir or os.path.join(run_dir, "cache")
+        # the run's own cache folder, recorded in run.json, unless another is given
+        self.cache = cache_dir or next(
+            (c for c in (info.get("cache"), os.path.join(run_dir, "cache")) if c and os.path.isdir(c)),
+            os.path.join(run_dir, "cache"))
         pairs = pd.read_csv(os.path.join(run_dir, "pairs.csv"))
         self.p_col = p_col if p_col in pairs else "p"
         coins = pd.read_csv(os.path.join(run_dir, "dies.csv"))
@@ -85,6 +88,14 @@ class Study:
                 s.rule = rule
                 s.restore(saved.get("%s|%s" % g, []))
                 self.sessions[g] = s
+        # the die-pair prior: a reverse set ranks first the dies already placed with the coin's placed obverse die
+        rev_of = {(coin[k], g[0]): k for g, ks in self.groups.items() if g[1] == "rev" for k in ks if k in coin}
+        for (typ, side), s in self.sessions.items():
+            obv = self.sessions.get((typ, "obv"))
+            if side == "rev" and obv is not None:
+                s.other = (lambda o=obv, t=typ: {rev_of[(coin[k], t)]: d for k, d in o.log
+                                                  if (coin.get(k), t) in rev_of})
+                s._rebuild()
 
     def _same_group(self, a, b):
         return a != b and a in self.group_of and self.group_of.get(a) == self.group_of.get(b)
@@ -304,149 +315,14 @@ class Study:
         return cv2.resize(img, (size, size), interpolation=cv2.INTER_AREA)
 
 
-PAGE = r"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>Die review</title>
-<style>
-:root{--bg:#fafaf7;--fg:#1d1d1b;--mut:#666;--acc:#3a6ea5;--ok:#2e7d32;--no:#c62828;--card:#fff;--line:#ddd}
-@media (prefers-color-scheme: dark){:root{--bg:#161616;--fg:#eee;--mut:#aaa;--card:#202020;--line:#333}}
-body{margin:0;font:15px/1.4 system-ui,sans-serif;background:var(--bg);color:var(--fg)}
-header{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);padding:10px 16px;z-index:2}
-h1{font-size:17px;margin:0 0 4px;display:inline} .mut{color:var(--mut)}
-button,select{font:inherit;padding:6px 12px;margin:2px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);cursor:pointer}
-button.on{border-color:var(--acc);color:var(--acc)}
-.card{max-width:1180px;margin:14px auto;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}
-.row{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start}
-.view{position:relative;width:min(46vw,360px);aspect-ratio:1}
-.view img{position:absolute;inset:0;width:100%;height:100%;border-radius:50%}
-.strip{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
-.strip img{width:84px;height:84px;border-radius:50%;border:3px solid transparent;cursor:pointer}
-.strip img.focus,.strip img.sel{border-color:var(--acc)}
-.die{border-bottom:1px solid var(--line);padding:6px 0}
-.lab{font-size:12px;color:var(--mut);margin-top:4px} table{border-collapse:collapse;font-size:13px}
-td,th{padding:2px 8px;border-bottom:1px solid var(--line);text-align:right} td:first-child,th:first-child{text-align:left}
-</style></head><body>
-<header><h1>Die review: <span id="title"></span></h1>
-<button id="tq" class="on">Questions</button><button id="td">Dies</button><button id="tp">Place</button>
-<span class="mut">decided <b id="done"></b> &middot; unreadable <b id="unr"></b> &middot; keys: <b>S</b> same die,
-<b>D</b> different, <b>U</b> unsure, <b>X</b>/<b>Y</b> coin A/B unreadable, <b>Z</b> undo, <b>F</b> flicker</span></header>
-<div id="qview"><div class="card" id="card">Loading.</div></div>
-<div id="dview" hidden><div class="card"><select id="gsel"></select>
-<span class="mut">Click two coins to compare them and decide; any two coins of the group, asked or not.</span>
-<div id="cmp"></div></div><div class="card" id="dies"></div></div>
-<div id="pview" hidden><div class="card"><select id="psel"></select>
-<span class="mut">Each coin in turn, with the dies found so far in rank order. Place it, or start a new die.
-Keys: <b>S</b> same die, <b>D</b> not this die, <b>N</b> new die, <b>X</b> unreadable, <b>Z</b> undo.</span>
-<div id="pcard"></div></div></div>
-<div class="card"><b>Dies so far</b><table id="groups"></table></div>
-<script nonce="__NONCE__">
-const TOKEN = "__TOKEN__";
-let cur = null, flick = null, mode = "q", gi = 0, sel = [];
-const $ = id => document.getElementById(id);
-const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
-async function post(path, body){
-  const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json", "X-Token": TOKEN}, body: JSON.stringify(body)});
-  if (!r.ok) throw new Error(await r.text()); return r.json(); }
-function strip(keys, focus){ return keys.map(k => `<img src="/img/${k}.jpg" alt="" data-key="${k}" class="${k === focus ? "focus" : ""}">`).join(""); }
-function pairViews(a, b, la, lb){ return `<div class="row" style="margin-top:8px">
-   <div><div class="view"><img src="/pair/${a}/${b}/a.jpg" alt="coin A"></div><div class="lab">A: ${esc(la)}</div></div>
-   <div><div class="view"><img src="/pair/${a}/${b}/b.jpg" alt="coin B aligned to A"></div><div class="lab">B: ${esc(lb)}, aligned to A</div></div>
-   <div><div class="view"><img src="/pair/${a}/${b}/a.jpg" alt=""><img id="top" src="/pair/${a}/${b}/b.jpg" alt="" style="opacity:.5"></div>
-    <div class="lab">overlay <input id="op" type="range" min="0" max="100" value="50"> <button id="bf">flicker (F)</button></div></div>
-   <div><div class="view"><img src="/pair/${a}/${b}/d.jpg" alt="difference"></div><div class="lab">difference of fine detail (dark = agree; box = strongest local disagreement)</div></div>
-  </div>`; }
-function wireViews(){
-  if (flick) { clearInterval(flick); flick = null; }
-  const bf = $("bf"); if (bf) bf.onclick = toggleFlicker;
-  const op = $("op"); if (op) op.oninput = e => { $("top").style.opacity = e.target.value / 100; }; }
-function showState(st){
-  $("title").textContent = st.study; $("done").textContent = st.decided; $("unr").textContent = st.unreadable;
-  $("groups").innerHTML = "<tr><th>Group</th><th>Coins</th><th>Dies</th><th>Esty 2011</th></tr>" +
-    st.groups.map(g => `<tr><td>${esc(g.group)}</td><td>${g.coins}</td><td>${g.dies}</td><td>${g.esty === null ? "-" : g.esty}</td></tr>`).join(""); }
-function show(res){
-  showState(res.state); cur = (res.next || [])[0] || null;
-  if (!cur) { $("card").innerHTML = "No open questions: every doubtful link is decided. The Dies view lets you check any two coins."; return; }
-  const q = cur, two = q.die_b.length > 0;
-  $("card").innerHTML = `
-  <div class="row" style="justify-content:space-between"><div><b>${esc(q.group)}</b>: ${esc(q.why)}<br>
-   <span class="mut">link probability</span> <b>${q.p.toFixed(2)}</b> &middot; <span class="mut">${q.inliers} points agree within 3 px</span><br>
-   ${q.url_a ? `<a href="${q.url_a}" target="_blank" rel="noopener">record A</a> ` : ""}${q.url_b ? `<a href="${q.url_b}" target="_blank" rel="noopener">record B</a>` : ""}</div>
-   <div><button id="bs">Same die (S)</button><button id="bd">Different (D)</button><button id="bu">Unsure (U)</button>
-   <button id="bz">Undo (Z)</button></div></div>
-  <div class="lab">${two ? "die of A" : "the die"} (${q.die_a.length} coins)</div><div class="strip">${strip(q.die_a, q.a)}</div>
-  ${two ? `<div class="lab">die of B (${q.die_b.length} coins)</div><div class="strip">${strip(q.die_b, q.b)}</div>` : ""}
-  ${pairViews(q.a, q.b, q.label_a, q.label_b)}`;
-  $("bs").onclick = () => answer("same"); $("bd").onclick = () => answer("different");
-  $("bu").onclick = () => answer("unsure"); $("bz").onclick = undo; wireViews(); }
-async function loadDies(){
-  const r = await (await fetch("/api/dies?g=" + gi)).json();
-  $("gsel").innerHTML = r.groups.map((g, i) => `<option value="${i}" ${i === r.g ? "selected" : ""}>${esc(g)}</option>`).join("");
-  $("dies").innerHTML = r.dies.map((d, i) => `<div class="die"><span class="lab">die ${i + 1} (${d.length} coin${d.length > 1 ? "s" : ""})</span>
-    <div class="strip">${strip(d, null)}</div></div>`).join("");
-  window.LABELS = r.labels; markSel(); }
-function markSel(){ document.querySelectorAll("#dies img").forEach(im => im.classList.toggle("sel", sel.includes(im.dataset.key)));
-  if (sel.length < 2) { $("cmp").innerHTML = sel.length ? `<p class="mut">Coin A: ${esc(LABELS[sel[0]] || sel[0])}. Click a second coin.</p>` : ""; return; }
-  const [a, b] = sel;
-  $("cmp").innerHTML = `<div style="margin-top:8px"><button id="cs">Same die (S)</button><button id="cd">Different (D)</button>
-    <button id="cu">Unsure (U)</button><button id="cx">A unreadable (X)</button><button id="cy">B unreadable (Y)</button>
-    <button id="cc">Clear</button></div>${pairViews(a, b, LABELS[a] || a, LABELS[b] || b)}`;
-  $("cs").onclick = () => decide("same"); $("cd").onclick = () => decide("different"); $("cu").onclick = () => decide("unsure");
-  $("cx").onclick = () => mark(a); $("cy").onclick = () => mark(b); $("cc").onclick = () => { sel = []; markSel(); }; wireViews(); }
-async function decide(d){ if (sel.length < 2) return; const res = await post("/api/answer", {a: sel[0], b: sel[1], decision: d});
-  sel = []; showState(res.state); cur = (res.next || [])[0] || null; await loadDies(); }
-async function mark(k){ const res = await post("/api/unreadable", {key: k, value: true}); sel = []; showState(res.state); await loadDies(); }
-async function answer(d){ if (cur) show(await post("/api/answer", {a: cur.a, b: cur.b, decision: d})); }
-async function unreadable(k){ if (k) show(await post("/api/unreadable", {key: k, value: true})); }
-async function undo(){ const res = await post("/api/undo", {}); show(res); if (mode === "d") await loadDies(); if (mode === "p") await loadPlace(); }
-let pl = null, pj = 0, rej = [], pg = 0;
-async function loadPlace(){ const r = await (await fetch("/api/place?g=" + pg)).json(); showState(r.state); showPlace(r.place); }
-function showPlace(p){ pl = p; pj = 0; rej = [];
-  if (!p) { $("pcard").innerHTML = "<p>This run has no placement scores: run it again with this version of diestudy.</p>"; return; }
-  pg = p.g; $("psel").innerHTML = p.groups.map((g, i) => `<option value="${i}" ${i === p.g ? "selected" : ""}>${esc(g)}</option>`).join("");
-  renderPlace(); }
-function renderPlace(){ const p = pl;
-  const head = `<p class="mut">coin ${Math.min(p.placed + 1, p.total)} of ${p.total} &middot; ${p.dies} dies so far &middot; ranking ${esc(p.rule)}</p>`;
-  if (!p.coin) { $("pcard").innerHTML = head + "<p>Every coin of this group is placed.</p><button id=\"pz\">Undo (Z)</button>"; $("pz").onclick = undo; return; }
-  const coin = `<div class="lab">coin to place: ${esc(p.label)} ${p.url ? `<a href="${p.url}" target="_blank" rel="noopener">record</a>` : ""}</div>
-    <div class="strip"><img src="/img/${p.coin}.jpg" alt="coin to place"></div>`;
-  const c = p.candidates[pj];
-  if (!c) { $("pcard").innerHTML = head + coin + `<p>${p.candidates.length ? "No die left." : "The first die."}</p>
-    <button id="pn">New die (N)</button><button id="px">Unreadable (X)</button><button id="pz">Undo (Z)</button>`; wirePlace(); return; }
-  $("pcard").innerHTML = head + coin + (c.asked ? "" : `<p class="mut">No die left above the stop score: the review would start a new die here. New die (N), or keep searching (D).</p>`) +
-    `<div class="lab">die ${c.die + 1} (${c.members.length} coin${c.members.length > 1 ? "s" : ""}), ${pj + 1} of ${p.candidates.length} in rank order</div>
-    <div class="strip">${strip(c.members, c.best)}</div>
-    <div><button id="ps">Same die (S)</button><button id="pd">Not this die (D)</button><button id="pn">New die (N)</button>
-    <button id="px">Unreadable (X)</button><button id="pz">Undo (Z)</button></div>
-    ${pairViews(p.coin, c.best, p.label, p.labels[c.best] || c.best)}`;
-  wirePlace(); wireViews(); }
-function wirePlace(){ const on = (id, f) => { const b = $(id); if (b) b.onclick = f; };
-  on("ps", () => placeIn(pl.candidates[pj].die)); on("pd", notThis); on("pn", () => placeIn(null));
-  on("px", async () => { const r = await post("/api/unreadable", {key: pl.coin, value: true}); await loadPlace(); });
-  on("pz", undo); }
-async function placeIn(die){ const r = await post("/api/place", {g: pg, die: die, rejected: rej}); showState(r.state); showPlace(r.place); }
-function notThis(){ if (!pl || !pl.candidates[pj]) return; rej.push(pl.candidates[pj].die); pj++; renderPlace(); }
-function toggleFlicker(){ const t = $("top"); if (!t) return;
-  if (flick){ clearInterval(flick); flick = null; t.style.opacity = .5; return; }
-  let on = true; flick = setInterval(() => { on = !on; t.style.opacity = on ? 1 : 0; }, 450); }
-function setMode(m){ mode = m; $("qview").hidden = m !== "q"; $("dview").hidden = m !== "d"; $("pview").hidden = m !== "p";
-  $("tq").classList.toggle("on", m === "q"); $("td").classList.toggle("on", m === "d"); $("tp").classList.toggle("on", m === "p");
-  if (m === "d") loadDies(); else if (m === "p") loadPlace(); else fetch("/api/next").then(r => r.json()).then(show); }
-$("tq").onclick = () => setMode("q"); $("td").onclick = () => setMode("d"); $("tp").onclick = () => setMode("p");
-$("psel").onchange = e => { pg = +e.target.value; loadPlace(); };
-$("gsel").onchange = e => { gi = +e.target.value; sel = []; loadDies(); };
-$("dies").addEventListener("click", e => { const k = e.target.dataset && e.target.dataset.key; if (!k) return;
-  sel = sel.includes(k) ? sel.filter(x => x !== k) : sel.concat([k]).slice(-2); markSel(); });
-document.addEventListener("keydown", e => { if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
-  const k = e.key.toLowerCase();
-  if (k === "z") return undo(); if (k === "f") return toggleFlicker();
-  if (mode === "p") { if (!pl || !pl.coin) return;
-    if (k === "s" && pl.candidates[pj]) placeIn(pl.candidates[pj].die); else if (k === "d") notThis();
-    else if (k === "n") placeIn(null); else if (k === "x") $("px").click(); return; }
-  if (mode === "d") { if (k === "s") decide("same"); else if (k === "d") decide("different"); else if (k === "u") decide("unsure");
-    else if (k === "x" && sel[0]) mark(sel[0]); else if (k === "y" && sel[1]) mark(sel[1]); return; }
-  if (k === "s") answer("same"); else if (k === "d") answer("different"); else if (k === "u") answer("unsure");
-  else if (k === "x") unreadable(cur && cur.a); else if (k === "y") unreadable(cur && cur.b); });
-fetch("/api/next").then(r => r.json()).then(show);
-</script></body></html>"""
+def page():
+    """The review page (static/review.html) with the house style and fonts filled in."""
+    with open(os.path.join(style.FONT_DIR, os.pardir, "review.html"), encoding="utf-8") as f:
+        return f.read().replace("__FONTS__", style.font_faces("/fonts/")).replace("__CSS__", style.css())
+
+
+FONT_NAMES = {f for _, _, f, _ in style.FONTS}
+PAGE = page()
 
 
 def make_handler(study, token, port):
@@ -470,7 +346,8 @@ def make_handler(study, token, port):
             self.send_header("Referrer-Policy", "no-referrer")
             if nonce:
                 self.send_header("Content-Security-Policy", "default-src 'none'; img-src 'self'; connect-src 'self'; "
-                                 "style-src 'unsafe-inline'; script-src 'nonce-%s'; base-uri 'none'; form-action 'none'" % nonce)
+                                 "font-src 'self'; style-src 'unsafe-inline'; script-src 'nonce-%s'; base-uri 'none'; "
+                                 "form-action 'none'" % nonce)
             self.end_headers()
             self.wfile.write(body)
 
@@ -492,8 +369,11 @@ def make_handler(study, token, port):
             try:
                 if u.path == "/":
                     nonce = secrets.token_urlsafe(12)
-                    page = PAGE.replace("__TOKEN__", token).replace("__NONCE__", nonce)
-                    return self._send(200, page, "text/html; charset=utf-8", nonce=nonce)
+                    body = PAGE.replace("__TOKEN__", token).replace("__NONCE__", nonce)
+                    return self._send(200, body, "text/html; charset=utf-8", nonce=nonce)
+                if len(parts) == 3 and parts[1] == "fonts" and parts[2] in FONT_NAMES:
+                    with open(os.path.join(style.FONT_DIR, parts[2]), "rb") as f:
+                        return self._send(200, f.read(), "font/woff2")
                 if u.path == "/api/dies":
                     gi = int(parse_qs(u.query).get("g", ["0"])[0])
                     names = ["%s, %s" % (t, "obverse" if s == "obv" else "reverse") for t, s in study.group_list()]
@@ -566,9 +446,13 @@ def server(run_dir, port=8765, cache=None, **kw):
 
 
 def serve(run_dir, port=8765, cache=None, open_browser=False):
-    study, httpd, _ = server(run_dir, port, cache)
+    try:
+        study, httpd, _ = server(run_dir, port, cache)
+    except OSError:  # the port is taken, often by an earlier review still open: take any free port
+        study, httpd, _ = server(run_dir, 0, cache)
     url = "http://127.0.0.1:%d/" % httpd.server_address[1]
-    print("review %s at %s (Ctrl+C to stop); answers go to %s" % (study.study, url, study.decisions_path))
+    print("Review of %s open at %s\nDecisions are saved to %s\nPress Ctrl+C to stop." % (
+        study.study, url, study.decisions_path))
     if open_browser:
         import webbrowser
         threading.Timer(0.5, webbrowser.open, args=(url,)).start()

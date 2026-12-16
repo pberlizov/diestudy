@@ -1,23 +1,40 @@
 # Changelog
 
+## 0.4.0 (2026-12-16)
+
+* The whole-coinage ranking of the Place tab adds the coin's mean embedding similarity to each die's score. On the 50
+  whole coinages of the archive this cut the decisions of a full sort to 72,902, against 80,134 before.
+* A reverse ranking now shows first the dies already placed with the coin's obverse die, once the obverse is placed.
+  On the same coinages this took the decisions to 63,627. On Corpus Nummorum silver it needed 0.8454 times the
+  decisions without it, short of the target of 0.7929 set before that test.
+* The review page and the report have a new design. So do the plates and the die-link charts, and the package includes
+  the IBM Plex type they use.
+* `diestudy study PHOTOS` needs no output folder and writes to PHOTOS_study. `diestudy review` opens the browser,
+  finds the run's own cache and takes a free port when 8765 is busy.
+* Errors print one plain sentence with the remedy, in place of a Python traceback.
+* `--model greek` and `--model archive` select the link models of the package by name and turn on the networks.
+* The plates show each coin's best link to the other coins of its die, and outline it in red below 0.7. They
+  showed its weakest link before, which flagged sound coins of large dies. dies.csv gains the column p_best.
+* The report and the coinage range use the Esty interval of the dies found. The interval with the doubtful links
+  resolved at random merged whole dies when many links were in doubt, and stays in estimates.csv for reference.
+* One guide (docs/GUIDE.md) replaces the tutorial, and one model card replaces the three model READMEs.
+
 ## 0.3.0 (2026-12-15)
 
-- **Measured review.** `diestudy review` has a Place view: each coin in turn, with the dies found so far in rank
-  order, until you place it or start a new die. The ranking is the one measured on held-out die studies
-  (diestudy.ranking). Up to 250 sides, every pair is scored and a candidate die-mate is also judged by the coins
-  both resemble (top3). Above 250 sides, the die embedding adds each side's 20 nearest unlisted sides, and their
-  scores are put on the link probabilities' scale without labels, and dies tied on score are ordered by the coin's
-  mean embedding similarity to their coins. Answers are saved as ordinary decisions.
-- **Trained weights released.** The die embedding (89 MB) and the two archive networks (21 MB each) are downloaded
-  with `diestudy weights fetch` and checked against checksums in the package. What they learned from, and the
-  terms of those images, are in diestudy/models/MODEL_CARD.md.
-- `diestudy run --net` scores every pair with the archive networks and their link model, photographs included, as
-  the research scored Nero's and Corpus Nummorum's coins.
-- Link models are plain JSON (format `diestudy-link-model/1`): no pickle, and scoring does not depend on the
-  installed scikit-learn.
-- A Greek link model (Corpus Nummorum pairs) ships beside the archive one: `--model` to use it.
-- New extra `[deep]` (torch and timm) for the embedding; `[xfeat]` still installs torch alone.
+* The review has a Place tab. It takes each coin in turn and ranks the dies found so far, until you place the coin
+  or start a new die. The ranking is the one measured on test die studies (diestudy.ranking), and the answers are
+  saved as ordinary decisions.
+* Up to 250 sides every pair is scored, and a candidate die-mate is also judged by the coins both resemble. Above 250
+  sides the die embedding adds each side's 20 nearest unscored sides, whose values go on the scale of the link
+  probabilities without labels.
+* The die embedding (89 MB) and the two archive networks (21 MB each) are release files. `diestudy weights fetch`
+  downloads them and checks each against its checksum in the package.
+* `diestudy run --net` scores every pair with the archive networks and their link model, photographs included.
+* Link models are plain JSON in the format `diestudy-link-model/1`. They contain no pickle, and their probabilities
+  do not depend on the installed scikit-learn.
+* A Greek link model fitted on Corpus Nummorum pairs comes with the archive model, and `--model` selects it.
+* The extra `[deep]` installs torch and timm for the embedding, and `[xfeat]` still installs torch alone.
 
-## 0.2.0 and earlier
+## 0.2.0
 
-Private previews (November and December 2026).
+Versions 0.2.0 and earlier were private previews in November and December 2026.

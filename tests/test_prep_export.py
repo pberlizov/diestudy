@@ -92,3 +92,18 @@ def test_cache_key_follows_content():
     assert batch.cache_key(b) == k1 and batch.cache_key(a, "print") != k1
     open(a, "wb").write(b"second version")
     assert batch.cache_key(a) != k1
+
+
+def test_plates_outline_a_coin_by_its_best_link(tmp_path, monkeypatch):
+    """A die chained a-b-c has a weak a-c link. Each coin joins by its best link, so only a coin whose best link is
+    below 0.7 gets the red outline. Control: outlining by the weakest link (the old rule) marks every coin."""
+    P = prep.Prepared(np.zeros((40, 40), np.uint8), None, None, (20, 20, 18), "test", {})
+    monkeypatch.setattr(export.batch, "load", lambda cache, key: (P, None))
+    coins = pd.DataFrame({"coin": ["a", "b", "c", "d"], "side": "obv", "die": "T O1",
+                          "p_min": [0.1, 0.1, 0.1, 0.1], "p_best": [0.95, 0.95, 0.95, 0.6]})
+    page = open(export.plates(coins, {(c, "obv"): c for c in coins.coin}, "", str(tmp_path), "T")).read()
+    assert page.count('<figure class="weak">') == 1 and "link 0.60" in page and "link 0.10" not in page
+    assert "T, obverse die O1" in page
+    old = coins.assign(p_best=coins.p_min)
+    page = open(export.plates(old, {(c, "obv"): c for c in old.coin}, "", str(tmp_path), "T")).read()
+    assert page.count('<figure class="weak">') == 4

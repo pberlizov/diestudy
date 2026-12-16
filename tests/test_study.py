@@ -36,11 +36,18 @@ def test_folder_to_reviewed_study(tmp_path):
     for f in ("report.html", "plates.html", "dies.csv", "study.xlsx", "nomisma.ttl", "manifest.csv"):
         assert (out / f).exists(), f
     page = (out / "report.html").read_text()
-    assert "How far to trust these numbers" in page and "diestudy review" in page
+    assert "<h2>Reliability</h2>" in page and "diestudy review" in page
     dies = pd.read_csv(out / "dies.csv")
     assert len(dies) == 24 and set(dies.coin) == set(truth)
+    pairs = pd.read_csv(out / "pairs.csv")
+    p_of = {frozenset((a, b)): p for a, b, p in zip(pairs.key_a, pairs.key_b, pairs.p_final)}
+    for r in dies.itertuples():
+        mates = dies[(dies.die == r.die) & (dies.key != r.key)].key
+        if len(mates):  # p_best is the best link to a die-mate, p_min the weakest
+            links = [p_of.get(frozenset((r.key, k)), 0.0) for k in mates]
+            assert np.isclose(r.p_best, max(links)) and np.isclose(r.p_min, min(links))
     run = json.load(open(out / "run.json"))
-    assert run["model"].startswith("shipped models") and run["clustering"]
+    assert run["model"].startswith("the photo and print link models") and run["clustering"]
     # a reviewer confirms one link across two predicted dies and marks one coin unreadable
     keys = dict(zip(dies.coin, dies.key))
     a, b = keys["Type0/T0_d0_c0"], keys["Type0/T0_d0_c1"]
