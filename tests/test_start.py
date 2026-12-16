@@ -327,8 +327,9 @@ def test_the_desktop_icon_starts_diestudy(tmp_path):
     os.chmod(prog, 0o755)
     mac = start.shortcut(str(tmp_path / "mac"), str(prog), "mac")
     assert os.path.basename(mac) == "Die study.command" and os.access(mac, os.X_OK)
-    subprocess.run([mac], check=True, timeout=30)
-    assert done.read_text() == "started\n"
+    if os.name != "nt":  # the Mac icon is a shell script, which runs on a Mac or Linux but not on Windows
+        subprocess.run([mac], check=True, timeout=30)
+        assert done.read_text() == "started\n"
     linux = start.shortcut(str(tmp_path / "linux"), str(prog), "linux")
     text = open(linux).read()
     assert 'Exec="%s"' % prog in text and "Terminal=true" in text
