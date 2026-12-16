@@ -70,6 +70,7 @@ def _prepare_one(key, cache_dir):
 
 def prepare_all(keys, cache_dir, n_jobs=1):
     batch.one_thread_per_worker(n_jobs)
+    cache_dir = os.path.abspath(cache_dir)  # reused worker processes keep the folder they started in
     res = Parallel(n_jobs=n_jobs, batch_size=8)(delayed(_prepare_one)(k, cache_dir) for k in keys)
     errors = {k: e for k, e in res if e}
     if errors:

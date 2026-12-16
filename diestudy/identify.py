@@ -50,7 +50,8 @@ def run(reference, queries, out, cache=None, jobs=1, net=False, xfeat=None, top=
     if "die" not in ref or ref.die.isna().any() or (ref.die.astype(str).str.strip() == "").any():
         raise ValueError("Every coin of the archive needs its die in the die column.")
     ref["profile"], qry["profile"] = _profiles(ref), _profiles(qry)
-    cache = cache or os.path.join(out, "cache")
+    # absolute: worker processes are reused between runs in one process and keep the folder they started in
+    cache = os.path.abspath(cache or os.path.join(out, "cache"))
     paths = ref.image.tolist() + qry.image.tolist()
     keys, errors = batch.prepare_all(paths, cache, n_jobs=jobs, profiles=ref.profile.tolist() + qry.profile.tolist())
     ref, qry = (m[~m.image.astype(str).isin(errors)].copy() for m in (ref, qry))

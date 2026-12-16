@@ -117,7 +117,10 @@ def prepare_all(paths, cache_dir, n_jobs=1, size=prep.SIZE, nfeatures=2500, prof
     one_thread_per_worker(n_jobs)
     os.makedirs(cache_dir, exist_ok=True)
     profiles = profiles or ["photo"] * len(paths)
-    res = run_with_progress((delayed(_prepare_one)(p, cache_dir, size, nfeatures, pr) for p, pr in zip(paths, profiles)),
+    # absolute paths: reused worker processes keep the folder they started in, not this one
+    cache_dir = os.path.abspath(cache_dir)
+    res = run_with_progress((delayed(_prepare_one)(os.path.abspath(p), cache_dir, size, nfeatures, pr)
+                             for p, pr in zip(paths, profiles)),
                             n_jobs, "Preparing images", batch_size=8)
     keys = {str(p): k for p, (k, _) in zip(paths, res)}
     errors = {str(p): e for p, (k, e) in zip(paths, res) if e}

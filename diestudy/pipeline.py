@@ -123,12 +123,16 @@ def run(manifest, out, cache=None, jobs=1, link_model=None, dup_model=None, deci
                "linkage": linkage, "coins_per_die": list(coins_per_die), "k_shape": k_shape, "review_n": review_n,
                "draws": draws, "study": study, "xfeat": xfeat, "uri_base": uri_base, "net": bool(net),
                "small_rule": small_rule}
-    cache = cache or os.path.join(out, "cache")
+    # absolute: worker processes are reused between runs in one process and keep the folder they started in
+    cache = os.path.abspath(cache or os.path.join(out, "cache"))
     m = load_manifest(manifest) if isinstance(manifest, str) else manifest.copy()
     m["profile"] = m.profile.fillna("photo") if "profile" in m else "photo"
     keys, errors = batch.prepare_all(m.image.tolist(), cache, n_jobs=jobs, profiles=m.profile.tolist())
     m["key"] = [keys[str(p)] for p in m.image]
     m = m[~m.image.astype(str).isin(errors)]
+    if m.empty and errors:
+        raise ValueError("None of the %d images could be prepared. The first error: %s"
+                         % (len(errors), next(iter(errors.values()))))
     # rows whose photographs are the same file (a museum export can attach one photograph to two objects) share one
     # key: the image is compared once, never with itself, and those coins come out on the same die
     same_photo = [sorted("%s %s" % (c, s) for c, s in zip(g.coin, g.side)) for _, g in m.groupby("key") if len(g) > 1]

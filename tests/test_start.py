@@ -237,6 +237,30 @@ def test_a_second_study_command_and_a_rerun_elsewhere_use_the_earlier_answers(tm
     assert not any(os.path.exists(p) for p in m.image)
 
 
+def test_a_study_after_a_study_in_another_folder_finds_its_images(tmp_path, monkeypatch):
+    """Worker processes are reused within one process and keep the folder they started in. A study named from here,
+    run after a study in another folder, wrote its prepared images under the other folder and found none of them
+    (0.4.1 on macOS CI)."""
+    _folder(tmp_path / "a" / "Other", seed=7)
+    _folder(tmp_path / "b" / "Maroneia")
+    monkeypatch.chdir(tmp_path / "a")
+    cli.main(["study", "Other", "--no-review", "--no-xfeat", "--jobs", "2"])
+    monkeypatch.chdir(tmp_path / "b")
+    cli.main(["study", "Maroneia", "--no-review", "--no-xfeat", "--jobs", "2"])
+    assert len(list((tmp_path / "b" / "Maroneia_study" / "cache").glob("*.npz"))) == 18
+    assert not (tmp_path / "a" / "Maroneia_study").exists()
+
+
+def test_a_study_whose_images_all_fail_says_so(tmp_path):
+    rows = []
+    for c in ("a", "b"):
+        (tmp_path / ("%s_obv.jpg" % c)).write_text("not an image")
+        rows.append({"image": str(tmp_path / ("%s_obv.jpg" % c)), "coin": c, "side": "obv", "type": "T"})
+    pd.DataFrame(rows).to_csv(tmp_path / "m.csv", index=False)
+    with pytest.raises(ValueError, match="None of the 2 images could be prepared"):
+        pipeline.run(str(tmp_path / "m.csv"), str(tmp_path / "out"), jobs=1, xfeat=False)
+
+
 @needs_models
 def test_prints_reaches_a_manifest_csv(tmp_path):
     root = _folder(tmp_path / "plates", types=1, dies=2, coins=2)
